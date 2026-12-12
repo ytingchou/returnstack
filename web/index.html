@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>回棧 ReturnStack</title>
+<style>
+:root{
+  --bg:#1e1e1e; --panel:#252526; --panel2:#2d2d30; --border:#3c3c3c;
+  --text:#d4d4d4; --muted:#9d9d9d; --accent:#0e639c; --accent2:#4ec9b0;
+  --warm:#e8a13a; --hot:#e06c4f; --cold:#6a8caf; --danger:#f48771;
+  --input:#3c3c3c; --hover:#2a2d2e; --sel:#094771;
+}
+body.light{
+  --bg:#f3f3f3; --panel:#ffffff; --panel2:#ececec; --border:#d4d4d4;
+  --text:#333333; --muted:#6e6e6e; --accent:#0078d4; --accent2:#0a7a63;
+  --input:#ffffff; --hover:#e8e8e8; --sel:#cce5ff;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font-family:"Segoe UI","Microsoft JhengHei",sans-serif;font-size:14px;display:flex;flex-direction:column;overflow:hidden}
+button{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 12px;cursor:pointer;font-size:13px;font-family:inherit}
+button:hover{background:var(--hover);border-color:var(--muted)}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+button.primary:hover{filter:brightness(1.15)}
+input,select,textarea{background:var(--input);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-family:inherit;font-size:13px;outline:none}
+input:focus,textarea:focus{border-color:var(--accent)}
+#topbar{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--border);flex-wrap:wrap}
+#topbar .logo{font-weight:700;font-size:15px;margin-right:4px;white-space:nowrap}
+#topbar .logo span{color:var(--accent2)}
+#capture{flex:1;min-width:180px}
+#search{width:170px}
+#floatbar{display:none;padding:7px 12px;background:#4a3517;color:#ffd9a0;border-bottom:1px solid var(--warm);align-items:center;gap:10px;flex-wrap:wrap}
+body.light #floatbar{background:#fff4e0;color:#7a5200}
+#floatbar.show{display:flex}
+#floatbar .grow{flex:1}
+#main{flex:1;display:flex;min-height:0}
+#left{width:250px;min-width:210px;background:var(--panel);border-right:1px solid var(--border);overflow-y:auto;padding:10px}
+#right{width:300px;min-width:250px;background:var(--panel);border-left:1px solid var(--border);overflow-y:auto;padding:10px}
+#center{flex:1;display:flex;flex-direction:column;min-width:0;padding:12px 16px}
+.secTitle{font-size:11px;letter-spacing:.12em;color:var(--muted);margin:14px 0 6px;text-transform:uppercase}
+.secTitle:first-child{margin-top:0}
+.card{background:var(--panel2);border:1px solid var(--border);border-left:4px solid var(--cold);border-radius:8px;padding:8px 10px;margin-bottom:8px;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.card:hover{border-color:var(--muted)}
+.card.warm{border-left-color:var(--warm)}
+.card.hot{border-left-color:var(--hot)}
+.card .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .meta{color:var(--muted);font-size:12px;margin-top:2px}
+.card .cue{color:var(--accent2);font-size:12px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.empty{color:var(--muted);font-size:12.5px;padding:6px 2px;line-height:1.6}
+#ctxHead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+#ctxTitle{font-size:17px;font-weight:700;flex:1;min-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{display:inline-block;padding:2px 9px;border-radius:20px;background:var(--panel2);border:1px solid var(--border);font-size:12px;cursor:pointer;white-space:nowrap}
+.chip:hover{border-color:var(--muted)}
+.chip.var{color:var(--warm);border-color:var(--warm);cursor:default}
+#banner{display:none;background:var(--sel);border:1px solid var(--accent);border-radius:8px;padding:9px 12px;margin-bottom:10px;line-height:1.65}
+#banner.show{display:block}
+#banner b{color:#fff}
+body.light #banner b{color:#003a5c}
+#editorWrap{flex:1;display:flex;gap:12px;min-height:0}
+#editor{flex:1;resize:none;font-family:Consolas,"Microsoft JhengHei",monospace;font-size:14.5px;line-height:1.75;padding:14px;background:var(--panel);border-radius:10px}
+#preview{flex:1;overflow-y:auto;padding:6px 18px;background:var(--panel);border:1px solid var(--border);border-radius:10px;line-height:1.75;display:none}
+#preview h1{font-size:22px}#preview h2{font-size:18px}#preview h3{font-size:16px}
+#preview code{background:var(--input);padding:1px 5px;border-radius:4px;font-family:Consolas,monospace}
+#preview pre{background:#111;padding:12px;border-radius:8px;overflow-x:auto}
+body.light #preview pre{background:#f0f0f0}
+#preview pre code{background:none;padding:0}
+#preview blockquote{border-left:3px solid var(--accent2);margin-left:0;padding-left:12px;color:var(--muted)}
+#preview .done{text-decoration:line-through;color:var(--muted)}
+.todo{display:flex;gap:7px;align-items:flex-start;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:7px 9px;margin-bottom:7px}
+.todo .body{flex:1;min-width:0;cursor:pointer}
+.todo .txt{word-break:break-word}
+.todo .src{color:var(--muted);font-size:11.5px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.todo .ops{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
+.todo .ops button{padding:2px 8px;font-size:11.5px;border-radius:12px}
+.due{font-size:11.5px;padding:1px 7px;border-radius:10px;background:var(--input);color:var(--muted);white-space:nowrap}
+.due.over{color:#fff;background:var(--hot)}
+.due.today{color:#1e1e1e;background:var(--warm)}
+.status{font-size:11.5px;padding:1px 7px;border-radius:10px;border:1px solid var(--border);cursor:pointer;white-space:nowrap}
+.status.boss{color:#fff;background:var(--hot);border-color:var(--hot)}
+.status.wait{color:var(--cold);border-color:var(--cold)}
+#statusbar{display:flex;gap:16px;align-items:center;padding:6px 12px;background:var(--panel);border-top:1px solid var(--border);color:var(--muted);font-size:12px;flex-wrap:wrap}
+#statusbar .grow{flex:1}
+#toast{position:fixed;bottom:44px;left:50%;transform:translateX(-50%);background:#333;color:#fff;padding:9px 16px;border-radius:8px;display:none;gap:12px;align-items:center;box-shadow:0 4px 18px rgba(0,0,0,.5);z-index:60}
+#toast.show{display:flex}
+#toast button{background:var(--accent);color:#fff;border:none}
+#reminder{position:fixed;top:56px;right:16px;width:340px;background:#4a2c17;border:1px solid var(--hot);border-radius:12px;padding:14px 16px;display:none;z-index:70;box-shadow:0 8px 30px rgba(0,0,0,.55);color:#ffe3d3}
+#reminder.show{display:block}
+#reminder .rt{font-weight:700;margin-bottom:5px}
+#reminder .ops{display:flex;gap:7px;margin-top:11px}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:80}
+.overlay.show{display:flex}
+.dialog{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:22px 26px;width:520px;max-width:92vw;max-height:88vh;overflow-y:auto;line-height:1.75}
+.dialog h2{margin-top:0}
+.dialog .ops{display:flex;gap:9px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.kbd{background:var(--input);border:1px solid var(--muted);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-family:Consolas,monospace;font-size:12px}
+#searchResults{position:absolute;top:48px;right:12px;width:380px;max-height:60vh;overflow-y:auto;background:var(--panel);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.5);display:none;z-index:50;padding:8px}
+#searchResults.show{display:block}
+label.row{display:flex;align-items:center;gap:9px;margin:9px 0;cursor:pointer}
+.small{font-size:12px;color:var(--muted);line-height:1.7}
+hr.sep{border:none;border-top:1px solid var(--border);margin:14px 0}
+</style>
+</head>
+<body>
+<div id="topbar">
+  <div class="logo">回棧 <span>ReturnStack</span></div>
+  <button class="primary" id="btnInterrupt" title="把現在推入棧，立刻開空白捕捉頁（Ctrl+Shift+Enter）">⚡ 被打斷了</button>
+  <button id="btnBranch" title="從目前 context 開 follow-up 支線">🌿 開支線</button>
+  <button id="btnReturn" title="回到棧最上面那一層（Alt+←）">↩ 回上一層</button>
+  <input id="capture" placeholder="快速捕捉：Enter＝插話（只丟進收件匣）／Shift+Enter＝插單（推入棧切換）">
+  <input id="search" placeholder="🔍 搜尋即切換">
+  <button id="btnSettings" title="設定、備份與匯出">⚙</button>
+</div>
+<div id="floatbar"></div>
+<div id="main">
+  <div id="left"></div>
+  <div id="center">
+    <div id="ctxHead"></div>
+    <div id="banner"></div>
+    <div id="editorWrap">
+      <textarea id="editor" placeholder="直接開始打就好。不用標題、不用分類、不用存檔——每一鍵都自動保存。&#10;&#10;小抄：- [ ] 待辦 @明天 09:00 !!（!!＝重要強提醒）　#專案名　{{變數}}（prompt）"></textarea>
+      <div id="preview"></div>
+    </div>
+  </div>
+  <div id="right"></div>
+</div>
+<div id="statusbar"></div>
+<div id="searchResults"></div>
+<div id="reminder"></div>
+<div id="toast"></div>
+<div class="overlay" id="guideOverlay"><div class="dialog" id="guideDialog"></div></div>
+<div class="overlay" id="settingsOverlay"><div class="dialog" id="settingsDialog"></div></div>
+<div class="overlay" id="parkOverlay"><div class="dialog" id="parkDialog"></div></div>
+<input type="file" id="importFile" accept=".json,application/json" style="display:none">
+<script>
+"use strict";
+/* ============ 回棧 ReturnStack v0.1 前端 ============ */
+const $=id=>document.getElementById(id);
+const now=()=>Date.now();
+const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const PALETTE=["#4ec9b0","#569cd6","#dcdcaa","#c586c0","#e8a13a","#f48771","#9cdcfe","#b5cea8"];
+function projColor(p){if(!p)return"#808080";let h=0;for(const c of p)h=(h*31+c.charCodeAt(0))>>>0;return PALETTE[h%PALETTE.length];}
+function fmtAgo(ts){if(!ts)return"";const m=Math.floor((now()-ts)/60000);if(m<1)return"剛剛";if(m<60)return m+" 分鐘前";const h=Math.floor(m/60);if(h<24)return h+" 小時前";return Math.floor(h/24)+" 天前";}
+function fmtDur(ts){const m=Math.max(1,Math.round((now()-ts)/60000));if(m<60)return m+" 分鐘";const h=Math.floor(m/60);return h+" 小時 "+(m%60)+" 分";}
+function fmtDT(ts){const d=new Date(ts);const p=n=>String(n).padStart(2,"0");return (d.getMonth()+1)+"/"+d.getDate()+" "+p(d.getHours())+":"+p(d.getMinutes());}
+
+let S=null;           // 全部狀態
+let INFO={dataDir:"（讀取中）",autostart:false,hotkeyOK:true,version:"0.1.0"};
+let saveTimer=null,lastSaved="",undoSnap=null,undoTimer=null,viewMode="edit";
+
+function blankCtx(type){return{id:uid(),title:"",type:type||"想法",project:"",body:"",cursor:0,scroll:0,parentId:null,status:"active",createdAt:now(),updatedAt:now(),leftAt:null,interruptedBy:"",parkedUntil:null};}
+function cur(){return S.contexts.find(c=>c.id===S.currentId);}
+function byId(id){return S.contexts.find(c=>c.id===id);}
+function titleOf(c){if(!c)return"（無）";if(c.title)return c.title;const line=(c.body||"").split("\n").map(s=>s.trim()).find(s=>s);return line?line.replace(/^#+\s*/,"").slice(0,42):"（空白）";}
+function projectOf(c){if(c.project)return c.project;const m=(c.body||"").match(/#([\w\u4e00-\u9fff-]+)/);return m?m[1]:"";}
+
+/* ---------- 種子範例（首次啟動，可刪） ---------- */
+function seedState(){
+  const d=new Date();const at=(dayOff,h,mi)=>{const x=new Date(d.getFullYear(),d.getMonth(),d.getDate()+dayOff,h,mi||0);return x.getTime();};
+  const fmt=ts=>{const x=new Date(ts);const p=n=>String(n).padStart(2,"0");return "@"+x.getFullYear()+"-"+p(x.getMonth()+1)+"-"+p(x.getDate())+" "+p(x.getHours())+":"+p(x.getMinutes());};
+  const prompt=Object.assign(blankCtx("Prompt"),{title:"範例：專案 A 的 AI prompt",project:"專案A",
+    body:"# 專案A 除錯 prompt\n\n請幫我分析 {{錯誤訊息}}，專案是 {{專案名稱}}，\n先列出三個最可能的原因，再給我最小修復步驟。\n\n- [ ] 把 AI 回覆貼回來驗證 "+fmt(at(1,9))+"\n\n（這是範例，可以直接刪掉或改成你自己的）"});
+  const meeting=Object.assign(blankCtx("會議"),{title:"範例：週會記錄",project:"專案B",
+    body:"# 週會記錄\n\n- 主管：下週要交進度報告\n- 我：登入問題還在查\n\n- [ ] 交進度報告給老闆 "+fmt(at(0,17))+" !!\n- [ ] 等 IT 回覆權限問題 @等回覆 "+fmt(at(2,9))});
+  const bug=Object.assign(blankCtx("問題"),{title:"範例：user 回報登入失敗",project:"專案A",
+    body:"# user 回報：登入失敗\n\n> 按登入後畫面一直轉圈，換瀏覽器也一樣。\n\n- [ ] 回覆 user 處理進度 "+fmt(at(-1,15))+"\n- 猜測：session 過期沒導回登入頁？"});
+  const interrupt=Object.assign(blankCtx("插單"),{title:"範例：老闆緊急插單",status:"active",
+    body:"# 老闆插單\n\n- [ ] 確認報表數字 "+fmt(at(0,16))+" !!\n\n處理完按「↩ 回上一層」就會回到剛才的 prompt。"});
+  meeting.leftAt=now()-26*60000;meeting.interruptedBy="範例：老闆緊急插單";
+  return{version:1,contexts:[prompt,meeting,bug,interrupt],currentId:prompt.id,
+    stack:[meeting.id],settings:{theme:"dark",autostart:true,guideSeen:false},notified:{}};
+}
+
+/* ---------- 保存（經 Go bridge 原子寫入） ---------- */
+function scheduleSave(){clearTimeout(saveTimer);saveTimer=setTimeout(saveNow,300);renderStatus();}
+async function saveNow(){
+  clearTimeout(saveTimer);
+  try{lastSaved=await window.rsSave(JSON.stringify(S));}
+  catch(e){lastSaved="保存失敗！";console.error(e);}
+  renderStatus();
+}
+function snapshotUndo(label){
+  undoSnap=JSON.stringify(S);
+  const t=$("toast");t.innerHTML=esc(label)+' <button id="undoBtn">復原</button>';
+  t.classList.add("show");
+  $("undoBtn").onclick=()=>{if(undoSnap){S=JSON.parse(undoSnap);undoSnap=null;hideToast();renderAll();scheduleSave();}};
+  clearTimeout(undoTimer);undoTimer=setTimeout(hideToast,8000);
+}
+function hideToast(){$("toast").classList.remove("show");}
+
+/* ---------- 核心動作：推入棧 / 回上一層 / 支線 ---------- */
+function captureEditorState(){
+  const c=cur();if(!c)return;
+  c.body=$("editor").value;c.cursor=$("editor").selectionStart;c.scroll=$("editor").scrollTop;c.updatedAt=now();
+}
+function isBlank(c){return c&&!(c.body||"").trim()&&!c.title;}
+function pushCurrent(interruptedBy){
+  captureEditorState();
+  const c=cur();if(!c)return;
+  if(isBlank(c)){S.contexts=S.contexts.filter(x=>x.id!==c.id);return;}
+  c.leftAt=now();c.interruptedBy=interruptedBy||"";
+  S.stack=S.stack.filter(id=>id!==c.id);
+  S.stack.unshift(c.id);
+  maybeDeepStackHint();
+}
+function maybeDeepStackHint(){
+  if(S.stack.length>5){
+    const t=$("toast");
+    t.innerHTML="棧有 "+S.stack.length+" 層了。要花 60 秒整理嗎？把不急的「先擱著」、做完的標完成，腦袋會輕一點。 <button id='deepOk'>知道了</button>";
+    t.classList.add("show");$("deepOk").onclick=hideToast;
+    clearTimeout(undoTimer);undoTimer=setTimeout(hideToast,10000);
+  }
+}
+function switchTo(id,opts){
+  opts=opts||{};
+  const target=byId(id);if(!target)return;
+  const wasInStack=S.stack.includes(id);
+  if(!opts.keepCurrent)pushCurrent(opts.interruptedBy||titleOf(target));
+  S.stack=S.stack.filter(x=>x!==id);
+  target.status="active";target.parkedUntil=null;
+  S.currentId=id;
+  renderAll();
+  if(wasInStack||opts.banner)showReturnBanner(target);
+  restoreEditor(target);
+  scheduleSave();
+}
+function interrupt(){
+  const title="插單 "+new Date().toTimeString().slice(0,5);
+  pushCurrent(title);
+  const c=blankCtx("插單");S.contexts.push(c);S.currentId=c.id;
+  renderAll();$("editor").focus();scheduleSave();
+}
+function branch(){
+  captureEditorState();
+  const parent=cur();if(!parent)return;
+  const child=blankCtx(parent.type==="Prompt"?"Prompt":"想法");
+  child.parentId=parent.id;child.project=projectOf(parent);
+  child.body="# 支線："+titleOf(parent)+"\n\n";
+  S.contexts.push(child);
+  pushCurrent("支線："+titleOf(parent));
+  S.currentId=child.id;
+  renderAll();
+  const ed=$("editor");ed.focus();ed.setSelectionRange(ed.value.length,ed.value.length);
+  scheduleSave();
+}
+function returnTop(){
+  if(!S.stack.length){flashBanner("棧是空的——你沒有欠自己任何「等一下要回去」的地方。");return;}
+  captureEditorState();
+  const c=cur();
+  if(c&&isBlank(c))S.contexts=S.contexts.filter(x=>x.id!==c.id);
+  const targetId=S.stack[0];
+  S.stack=S.stack.slice(1);
+  const target=byId(targetId);
+  if(!target){renderAll();return;}
+  target.status="active";
+  S.currentId=targetId;
+  renderAll();showReturnBanner(target);restoreEditor(target);scheduleSave();
+}
+function completeCurrent(){
+  captureEditorState();
+  const c=cur();if(!c)return;
+  snapshotUndo("已完成「"+titleOf(c)+"」");
+  c.status="done";c.updatedAt=now();
+  S.stack=S.stack.filter(id=>id!==c.id);
+  if(S.stack.length){const t=byId(S.stack.shift());S.currentId=t?t.id:null;}
+  else{const n=blankCtx();S.contexts.push(n);S.currentId=n.id;}
+  if(!cur()){const n=blankCtx();S.contexts.push(n);S.currentId=n.id;}
+  renderAll();$("editor").focus();scheduleSave();
+}
+function deleteCurrent(){
+  const c=cur();if(!c)return;
+  snapshotUndo("已刪除「"+titleOf(c)+"」");
+  S.contexts=S.contexts.filter(x=>x.id!==c.id);
+  S.stack=S.stack.filter(id=>id!==c.id);
+  if(S.stack.length){const t=byId(S.stack.shift());S.currentId=t?t.id:null;}
+  if(!cur()){const n=blankCtx();S.contexts.push(n);S.currentId=n.id;}
+  renderAll();scheduleSave();
+}
+function nextStepOf(c){
+  const lines=(c.body||"").split("\n");
+  const todo=lines.find(l=>/^\s*-\s*\[ \]/.test(l));
+  if(todo)return todo.replace(/^\s*-\s*\[ \]\s*/,"").replace(/@\S+(\s+\d{1,2}:\d{2})?/g,"").replace(/!!/g,"").trim();
+  const q=[...lines].reverse().find(l=>/[？?]\s*$/.test(l.trim()));
+  if(q)return q.trim();
+  const last=[...lines].reverse().find(l=>l.trim());
+  return last?last.trim().slice(0,60):"";
+}
+function lineAtCursor(c){
+  const body=c.body||"";const pos=Math.min(c.cursor||0,body.length);
+  const start=body.lastIndexOf("\n",pos-1)+1;
+  let end=body.indexOf("\n",pos);if(end<0)end=body.length;
+  return body.slice(start,end).trim();
+}
+function showReturnBanner(c){
+  const b=$("banner");
+  const away=c.leftAt?fmtDur(c.leftAt):"—";
+  const line=lineAtCursor(c);
+  b.innerHTML="↩ <b>回來了。</b>你離開了 "+esc(away)+
+    (c.interruptedBy?"，當時被「"+esc(c.interruptedBy)+"」打斷":"")+
+    (line?"<br>停在：<b>"+esc(line.slice(0,80))+"</b>":"")+
+    "<br>下一步：<b>"+esc(nextStepOf(c)||"（接著寫就好）")+"</b>"+
+    ' <button id="bannerClose" style="float:right">✕</button>';
+  b.classList.add("show");
+  $("bannerClose").onclick=()=>b.classList.remove("show");
+}
+function flashBanner(msg){
+  const b=$("banner");b.innerHTML=esc(msg);b.classList.add("show");
+  setTimeout(()=>b.classList.remove("show"),3500);
+}
+function restoreEditor(c){
+  const ed=$("editor");
+  ed.focus();
+  const pos=Math.min(c.cursor||0,ed.value.length);
+  try{ed.setSelectionRange(pos,pos);}catch(e){}
+  ed.scrollTop=c.scroll||0;
+}
+
+/* ---------- 快速捕捉：插話 / 插單 ---------- */
+function capture(switchOver){
+  const input=$("capture");const text=input.value.trim();if(!text)return;
+  input.value="";
+  if(switchOver){
+    pushCurrent(text.slice(0,40));
+    const c=blankCtx("插單");c.body=text+"\n";S.contexts.push(c);S.currentId=c.id;
+    renderAll();const ed=$("editor");ed.focus();ed.setSelectionRange(ed.value.length,ed.value.length);
+  }else{
+    const c=blankCtx("想法");c.body=text;c.status="inbox";S.contexts.push(c);
+    renderAll();$("editor").focus();
+    flashBanner("已丟進收件匣，你還在原本的地方，游標沒動。");
+  }
+  scheduleSave();
+}
+
+/* ---------- 先擱著 ---------- */
+function parkCurrent(untilTs){
+  captureEditorState();
+  const c=cur();if(!c||isBlank(c))return;
+  c.status="parked";c.parkedUntil=untilTs;
+  S.stack=S.stack.filter(id=>id!==c.id);
+  snapshotUndo("已擱著「"+titleOf(c)+"」，"+fmtDT(untilTs)+" 浮現");
+  if(S.stack.length){const t=byId(S.stack.shift());S.currentId=t?t.id:null;}
+  if(!cur()){const n=blankCtx();S.contexts.push(n);S.currentId=n.id;}
+  renderAll();scheduleSave();
+}
+function checkParked(){
+  let changed=false;
+  for(const c of S.contexts){
+    if(c.status==="parked"&&c.parkedUntil&&c.parkedUntil<=now()){
+      c.status="active";c.parkedUntil=null;c.leftAt=now();c.interruptedBy="擱著時間到";
+      if(c.id!==S.currentId&&!S.stack.includes(c.id))S.stack.unshift(c.id);
+      changed=true;
+      flashBanner("⏰ 「"+titleOf(c)+"」擱著的時間到了，已浮到棧的最上面。");
+      if(window.rsNotify)window.rsNotify("回棧：擱著的時間到了","「"+titleOf(c)+"」已浮到棧頂").catch(()=>{});
+    }
+  }
+  if(changed){renderAll();scheduleSave();}
+}
+
+/* ---------- 待辦解析 ---------- */
+const WEEK={"日":0,"一":1,"二":2,"三":3,"四":4,"五":5,"六":6};
+function parseDueToken(tok,timeStr){
+  const d=new Date();const base=new Date(d.getFullYear(),d.getMonth(),d.getDate());
+  let day=null,defH=9;
+  if(tok==="今天"){day=base;defH=18;}
+  else if(tok==="明天"){day=new Date(base.getTime()+864e5);}
+  else if(tok==="後天"){day=new Date(base.getTime()+2*864e5);}
+  else if(/^週[日一二三四五六]$/.test(tok)){
+    let diff=(WEEK[tok[1]]-base.getDay()+7)%7;day=new Date(base.getTime()+diff*864e5);
+  }else if(/^下週[日一二三四五六]$/.test(tok)){
+    const toNextMon=((8-base.getDay())%7)||7;
+    const offset=(WEEK[tok[2]]-1+7)%7;
+    day=new Date(base.getTime()+(toNextMon+offset)*864e5);
+  }else if(/^\d{4}-\d{1,2}-\d{1,2}$/.test(tok)){
+    const[a,b,c]=tok.split("-").map(Number);day=new Date(a,b-1,c);
+  }else if(/^\d{1,2}\/\d{1,2}$/.test(tok)){
+    const[a,b]=tok.split("/").map(Number);day=new Date(base.getFullYear(),a-1,b);
+    if(day.getTime()<base.getTime()-864e5)day=new Date(base.getFullYear()+1,a-1,b);
+  }else return null;
+  let h=defH,mi=0;
+  if(timeStr){const[a,b]=timeStr.split(":").map(Number);h=a;mi=b||0;}
+  day.setHours(h,mi,0,0);
+  return day.getTime();
+}
+function parseTodos(){
+  const out=[];
+  for(const c of S.contexts){
+    if(c.status==="done")continue;
+    const lines=(c.body||"").split("\n");
+    lines.forEach((line,idx)=>{
+      const m=line.match(/^\s*-\s*\[( |x|X)\]\s*(.*)$/);
+      if(!m)return;
+      const done=m[1].toLowerCase()==="x";
+      let text=m[2];
+      const boss=/!!/.test(text);
+      const waiting=/@等回覆|等.{0,6}回覆/.test(text);
+      let due=null;
+      const dm=text.match(/@(今天|明天|後天|下週[日一二三四五六]|週[日一二三四五六]|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2})(?:\s+(\d{1,2}:\d{2}))?/);
+      if(dm)due=parseDueToken(dm[1],dm[2]);
+      const clean=text.replace(/@(今天|明天|後天|下週[日一二三四五六]|週[日一二三四五六]|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2}|等回覆)(?:\s+\d{1,2}:\d{2})?/g,"").replace(/!!/g,"").trim();
+      out.push({ctxId:c.id,lineIdx:idx,text:clean||"（待辦）",done,due,boss,waiting,
+        status:boss?"boss":(waiting?"wait":"mine"),ctxTitle:titleOf(c),project:projectOf(c)});
+    });
+  }
+  return out;
+}
+function editTodoLine(todo,fn){
+  const c=byId(todo.ctxId);if(!c)return;
+  const lines=(c.body||"").split("\n");
+  if(todo.lineIdx>=lines.length)return;
+  lines[todo.lineIdx]=fn(lines[todo.lineIdx]);
+  c.body=lines.join("\n");c.updatedAt=now();
+  if(c.id===S.currentId)$("editor").value=c.body;
+  renderAll();scheduleSave();
+}
+function completeTodo(todo){
+  snapshotUndo("已完成待辦「"+todo.text+"」");
+  editTodoLine(todo,l=>l.replace(/-\s*\[ \]/,"- [x]"));
+}
+function fmtDueToken(ts){
+  const d=new Date(ts);const p=n=>String(n).padStart(2,"0");
+  return "@"+d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate())+" "+p(d.getHours())+":"+p(d.getMinutes());
+}
+function postponeTodo(todo,ts){
+  editTodoLine(todo,l=>{
+    const stripped=l.replace(/@(今天|明天|後天|下週[日一二三四五六]|週[日一二三四五六]|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\/\d{1,2})(?:\s+\d{1,2}:\d{2})?/,"").trimEnd();
+    return stripped+" "+fmtDueToken(ts)+(todo.boss&&!/!!/.test(stripped)?" !!":"");
+  });
+}
+function cycleTodoStatus(todo){
+  editTodoLine(todo,l=>{
+    let s=l.replace(/\s*!!/g,"").replace(/\s*@等回覆/g,"").trimEnd();
+    if(todo.status==="mine")s+=" @等回覆";
+    else if(todo.status==="wait")s+=" !!";
+    return s;
+  });
+}
+function dueClass(due){
+  if(!due)return"";
+  const d=new Date();const today=new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
+  if(due<today)return"over";
+  if(due<today+864e5)return"today";
+  return"";
+}
+function dueLabel(due){
+  if(!due)return"未排日期";
+  const d=new Date();const today=new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
+  const day=Math.floor((new Date(due).setHours(0,0,0,0)-today)/864e5);
+  const time=new Date(due).toTimeString().slice(0,5);
+  if(day<0)return"逾期 "+(-day)+" 天";
+  if(day===0)return"今天 "+time;
+  if(day===1)return"明天 "+time;
+  return fmtDT(due);
+}
+
+/* ---------- Markdown 預覽（安全跳脫後再轉換） ---------- */
+function inlineMd(s){
+  return s.replace(/\{\{([^}]+)\}\}/g,'<span style="color:var(--warm)">{{$1}}</span>')
+          .replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>")
+          .replace(/`([^`]+)`/g,"<code>$1</code>");
+}
+function renderMarkdown(src){
+  const lines=String(src||"").split("\n");let html="",inCode=false,inList=false;
+  const closeList=()=>{if(inList){html+="</ul>";inList=false;}};
+  for(const raw of lines){
+    if(/^```/.test(raw.trim())){closeList();html+=inCode?"</code></pre>":"<pre><code>";inCode=!inCode;continue;}
+    if(inCode){html+=esc(raw)+"\n";continue;}
+    const line=esc(raw);
+    let m;
+    if(m=line.match(/^(#{1,3})\s+(.*)/)){closeList();const lv=m[1].length;html+="<h"+lv+">"+inlineMd(m[2])+"</h"+lv+">";}
+    else if(m=line.match(/^\s*-\s*\[( |x|X)\]\s*(.*)/)){
+      if(!inList){html+="<ul>";inList=true;}
+      const done=m[1].toLowerCase()==="x";
+      html+='<li><input type="checkbox" disabled '+(done?"checked":"")+'> <span class="'+(done?"done":"")+'">'+inlineMd(m[2])+"</span></li>";
+    }
+    else if(m=line.match(/^\s*[-*]\s+(.*)/)){if(!inList){html+="<ul>";inList=true;}html+="<li>"+inlineMd(m[1])+"</li>";}
+    else if(m=line.match(/^&gt;\s?(.*)/)){closeList();html+="<blockquote>"+inlineMd(m[1])+"</blockquote>";}
+    else if(!line.trim()){closeList();}
+    else{closeList();html+="<p>"+inlineMd(line)+"</p>";}
+  }
+  closeList();if(inCode)html+="</code></pre>";
+  return html||'<p class="empty">（還沒有內容）</p>';
+}
+
+/* ---------- 畫面渲染 ---------- */
+function tempClass(c){
+  if(!c.leftAt)return"";
+  const m=(now()-c.leftAt)/60000;
+  return m<30?"hot":(m<180?"warm":"");
+}
+function cardHTML(c,extra){
+  const p=projectOf(c);
+  return '<div class="card '+tempClass(c)+'" data-switch="'+c.id+'">'+
+    '<div class="t"><span class="dot" style="background:'+projColor(p)+'"></span>'+esc(titleOf(c))+'</div>'+
+    '<div class="meta">'+esc(c.type)+(p?" · #"+esc(p):"")+(c.leftAt?" · 離開 "+fmtAgo(c.leftAt):"")+(extra||"")+'</div>'+
+    (nextStepOf(c)?'<div class="cue">下一步：'+esc(nextStepOf(c).slice(0,44))+'</div>':"")+"</div>";
+}
+function renderLeft(){
+  const el=$("left");let h="";
+  h+='<div class="secTitle">中斷棧（'+S.stack.length+'）</div>';
+  if(!S.stack.length)h+='<div class="empty">棧是空的。被打斷時按 ⚡，現在的東西會疊到這裡，順序就是你回去的順序。</div>';
+  h+=S.stack.map(id=>byId(id)).filter(Boolean).map(c=>cardHTML(c)).join("");
+  const inbox=S.contexts.filter(c=>c.status==="inbox");
+  h+='<div class="secTitle">收件匣（插話）</div>';
+  h+=inbox.length?inbox.map(c=>cardHTML(c)).join(""):'<div class="empty">快速捕捉「只丟進去」的想法會先放這裡。</div>';
+  const parked=S.contexts.filter(c=>c.status==="parked");
+  h+='<div class="secTitle">先擱著</div>';
+  h+=parked.length?parked.map(c=>cardHTML(c," · "+fmtDT(c.parkedUntil)+" 浮現")).join(""):'<div class="empty">擱著的 context 時間到會自己浮回棧頂。</div>';
+  const others=S.contexts.filter(c=>c.id!==S.currentId&&!S.stack.includes(c.id)&&c.status==="active")
+    .sort((a,b)=>b.updatedAt-a.updatedAt).slice(0,12);
+  h+='<div class="secTitle">其他進行中</div>';
+  h+=others.length?others.map(c=>cardHTML(c)).join(""):'<div class="empty">（無）</div>';
+  el.innerHTML=h;
+  el.querySelectorAll("[data-switch]").forEach(n=>n.onclick=()=>switchTo(n.dataset.switch));
+}
+function renderCenter(){
+  const c=cur();if(!c)return;
+  const p=projectOf(c);
+  const vars=[...new Set([...(c.body||"").matchAll(/\{\{([^}]+)\}\}/g)].map(m=>m[1]))];
+  const parent=c.parentId?byId(c.parentId):null;
+  const children=S.contexts.filter(x=>x.parentId===c.id&&x.status!=="done");
+  let h='<div id="ctxTitle"><span class="dot" style="background:'+projColor(p)+'"></span>'+esc(titleOf(c))+"</div>";
+  h+='<select id="typeSel">'+["想法","Prompt","會議","插單","待辦","問題"].map(t=>'<option '+(c.type===t?"selected":"")+">"+t+"</option>").join("")+"</select>";
+  if(parent)h+='<span class="chip" id="goParent">← 母卡：'+esc(titleOf(parent).slice(0,20))+"</span>";
+  h+=children.map(x=>'<span class="chip" data-child="'+x.id+'">🌿 '+esc(titleOf(x).slice(0,20))+"</span>").join("");
+  h+=vars.map(v=>'<span class="chip var">{{'+esc(v)+"}}</span>").join("");
+  if(c.type==="Prompt"||vars.length)h+='<button id="btnCopy">📋 複製全文</button>';
+  h+='<button id="btnPark">⏸ 先擱著</button>';
+  h+='<button id="btnDone">✔ 完成</button>';
+  h+='<button id="btnDelete">🗑</button>';
+  h+='<span class="chip" id="viewToggle">'+(viewMode==="edit"?"👁 預覽":viewMode==="preview"?"◧ 並排":"✎ 編輯")+"</span>";
+  $("ctxHead").innerHTML=h;
+  $("typeSel").onchange=e=>{c.type=e.target.value;renderAll();scheduleSave();};
+  const gp=$("goParent");if(gp)gp.onclick=()=>switchTo(parent.id,{keepCurrent:true,banner:true});
+  document.querySelectorAll("[data-child]").forEach(n=>n.onclick=()=>switchTo(n.dataset.child));
+  const bc=$("btnCopy");if(bc)bc.onclick=copyCurrent;
+  $("btnPark").onclick=openParkDialog;
+  $("btnDone").onclick=completeCurrent;
+  $("btnDelete").onclick=deleteCurrent;
+  $("viewToggle").onclick=()=>{viewMode=viewMode==="edit"?"preview":viewMode==="preview"?"split":"edit";renderCenter();};
+  const ed=$("editor"),pv=$("preview");
+  if(document.activeElement!==ed)ed.value=c.body||"";
+  ed.style.display=viewMode==="preview"?"none":"block";
+  pv.style.display=viewMode==="edit"?"none":"block";
+  if(viewMode!=="edit")pv.innerHTML=renderMarkdown(ed.value);
+}
+async function copyCurrent(){
+  const text=$("editor").value;
+  try{await navigator.clipboard.writeText(text);}
+  catch(e){const ed=$("editor");ed.select();document.execCommand("copy");}
+  flashBanner("已複製全文，貼到 AI 那邊就好。{{變數}} 記得換掉。");
+}
+function todoHTML(t){
+  const stLabel=t.status==="boss"?"!! 老闆交辦":t.status==="wait"?"等回覆":"我要做";
+  return '<div class="todo"><input type="checkbox" data-done="'+t.ctxId+":"+t.lineIdx+'" style="margin-top:3px">'+
+    '<div class="body"><div class="txt">'+esc(t.text)+'</div>'+
+    '<div class="src"><span class="dot" style="background:'+projColor(t.project)+'"></span>'+esc(t.ctxTitle)+'</div>'+
+    '<div class="ops"><span class="due '+dueClass(t.due)+'">'+dueLabel(t.due)+'</span>'+
+    '<span class="status '+t.status+'" data-status="'+t.ctxId+":"+t.lineIdx+'" title="點一下切換：我要做→等回覆→老闆交辦">'+stLabel+"</span>"+
+    '<button data-post="'+t.ctxId+":"+t.lineIdx+':tomorrow">延到明天</button>'+
+    '<button data-post="'+t.ctxId+":"+t.lineIdx+':nextweek">延到下週</button>'+
+    '<button data-jump="'+t.ctxId+'">跳過去</button></div></div></div>';
+}
+function findTodo(key){
+  const[ctxId,idx]=key.split(":");
+  return parseTodos().find(t=>t.ctxId===ctxId&&t.lineIdx===Number(idx));
+}
+function renderRight(){
+  const todos=parseTodos().filter(t=>!t.done);
+  const d=new Date();const today=new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
+  const groups=[
+    ["逾期",todos.filter(t=>t.due&&t.due<today)],
+    ["今天",todos.filter(t=>t.due&&t.due>=today&&t.due<today+864e5)],
+    ["明天",todos.filter(t=>t.due&&t.due>=today+864e5&&t.due<today+2*864e5)],
+    ["之後",todos.filter(t=>t.due&&t.due>=today+2*864e5)],
+    ["未排日期",todos.filter(t=>!t.due)],
+  ];
+  let h='<div class="secTitle">等待浮現（待辦 '+todos.length+'）</div>';
+  let any=false;
+  for(const[name,list]of groups){
+    if(!list.length)continue;any=true;
+    list.sort((a,b)=>(b.boss-a.boss)||((a.due||9e15)-(b.due||9e15)));
+    h+='<div class="secTitle" style="margin-top:10px">'+name+"（"+list.length+"）</div>"+list.map(todoHTML).join("");
+  }
+  if(!any)h+='<div class="empty">沒有未完成待辦。在文字裡打<br><span class="kbd">- [ ] 事情 @明天 09:00</span><br>就會出現在這裡。</div>';
+  h+='<hr class="sep"><div class="small">寫法小抄<br>- [ ] 回覆 user @明天 09:00<br>- [ ] 交報告 @12/18 17:00 !!（強提醒）<br>- [ ] 等 IT 回覆 @等回覆 @週五</div>';
+  $("right").innerHTML=h;
+  bindTodoOps($("right"));
+}
+function bindTodoOps(root){
+  root.querySelectorAll("[data-done]").forEach(n=>n.onchange=()=>{const t=findTodo(n.dataset.done);if(t)completeTodo(t);});
+  root.querySelectorAll("[data-status]").forEach(n=>n.onclick=()=>{const t=findTodo(n.dataset.status);if(t)cycleTodoStatus(t);});
+  root.querySelectorAll("[data-jump]").forEach(n=>n.onclick=()=>switchTo(n.dataset.jump));
+  root.querySelectorAll("[data-post]").forEach(n=>n.onclick=()=>{
+    const parts=n.dataset.post.split(":");const t=findTodo(parts[0]+":"+parts[1]);if(!t)return;
+    const d=new Date();let ts;
+    if(parts[2]==="tomorrow")ts=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1,9,0).getTime();
+    else{const diff=(8-d.getDay())%7||7;ts=new Date(d.getFullYear(),d.getMonth(),d.getDate()+diff,9,0).getTime();}
+    postponeTodo(t,ts);
+  });
+}
+function renderFloatBar(){
+  const d=new Date();const today=new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
+  const urgent=parseTodos().filter(t=>!t.done&&t.due&&t.due<today+864e5)
+    .sort((a,b)=>(b.boss-a.boss)||(a.due-b.due));
+  const bar=$("floatbar");
+  if(!urgent.length){bar.className="";bar.innerHTML="";return;}
+  const t=urgent[0];
+  bar.className="show";
+  bar.innerHTML='<span>'+(t.boss?"🔥 <b>重要待辦</b>":"⏰ 待辦浮現")+"："+esc(t.text)+"（"+dueLabel(t.due)+"）"+
+    (urgent.length>1?"，另有 "+(urgent.length-1)+" 件今天到期/逾期":"")+'</span><span class="grow"></span>'+
+    '<button id="fbDone">✔ 完成</button><button id="fbPost">延到明天</button><button id="fbJump">跳過去</button>';
+  $("fbDone").onclick=()=>completeTodo(t);
+  $("fbPost").onclick=()=>{const x=new Date();postponeTodo(t,new Date(x.getFullYear(),x.getMonth(),x.getDate()+1,9,0).getTime());};
+  $("fbJump").onclick=()=>switchTo(t.ctxId);
+}
+function renderStatus(){
+  const todos=parseTodos().filter(t=>!t.done);
+  const d=new Date();const today=new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
+  const dueToday=todos.filter(t=>t.due&&t.due<today+864e5).length;
+  $("statusbar").innerHTML=
+    "<span>● 已自動保存 "+esc(lastSaved||"—")+"</span>"+
+    "<span>棧深 "+S.stack.length+"</span>"+
+    "<span>今天到期/逾期 "+dueToday+"</span>"+
+    "<span>待辦 "+todos.length+"</span>"+
+    '<span class="grow"></span>'+
+    "<span>Ctrl+Alt+Space 叫出/收起 · Ctrl+K 捕捉 · Alt+← 回上一層</span>"+
+    "<span>資料："+esc(INFO.dataDir)+"</span>";
+}
+function renderAll(){
+  document.body.classList.toggle("light",S.settings.theme==="light");
+  renderLeft();renderCenter();renderRight();renderFloatBar();renderStatus();
+}
+
+/* ---------- !! 強提醒（分級：一般浮現、重要追著提醒） ---------- */
+function reminderPoints(due){
+  const d=new Date(due);
+  const dayStart=new Date(d.getFullYear(),d.getMonth(),d.getDate()).getTime();
+  const pts=[
+    {at:dayStart-864e5+9*3600e3,label:"明天到期"},
+    {at:dayStart+9*3600e3,label:"今天到期"},
+    {at:due-2*3600e3,label:"2 小時後到期"},
+    {at:due-30*60e3,label:"30 分鐘後到期"},
+    {at:due,label:"到期了"},
+  ];
+  for(let i=1;i<=12;i++)pts.push({at:due+i*2*3600e3,label:"已逾期，未確認",repeat:true});
+  return pts.filter(p=>p.at<due+3*864e5);
+}
+function checkReminders(){
+  const t=now();let fired=null;
+  for(const todo of parseTodos()){
+    if(todo.done||!todo.boss||!todo.due)continue;
+    const pts=reminderPoints(todo.due).filter(p=>p.at<=t);
+    if(!pts.length)continue;
+    // 只觸發最近一個未通知的點，舊的直接標記，避免開機轟炸
+    const unnotified=pts.filter(p=>!S.notified[todo.ctxId+":"+todo.lineIdx+":"+p.at]);
+    if(!unnotified.length)continue;
+    const latest=unnotified[unnotified.length-1];
+    for(const p of unnotified)S.notified[todo.ctxId+":"+todo.lineIdx+":"+p.at]=t;
+    const hour=new Date().getHours();
+    if(latest.repeat&&(hour<8||hour>=19))continue; // 重複提醒只在上班時間
+    if(t-latest.at>12*3600e3)continue;              // 太舊的錯過提醒不補吵
+    fired={todo,label:latest.label};
+  }
+  if(fired){
+    const{todo,label}=fired;
+    if(window.rsNotify)window.rsNotify("🔥 重要待辦"+label,todo.text+"（"+dueLabel(todo.due)+"）").catch(()=>{});
+    showReminderCard(todo,label);
+    scheduleSave();
+  }
+}
+function showReminderCard(todo,label){
+  const el=$("reminder");
+  el.innerHTML='<div class="rt">🔥 重要待辦'+esc(label)+'</div><div>'+esc(todo.text)+
+    '<br><span class="small" style="color:#ffcfb3">'+dueLabel(todo.due)+" · 來自「"+esc(todo.ctxTitle)+"」</span></div>"+
+    '<div class="ops"><button id="rmOk">知道了</button><button id="rmSnooze">延後 1 小時</button><button id="rmDone">已完成</button></div>';
+  el.classList.add("show");
+  $("rmOk").onclick=()=>el.classList.remove("show");
+  $("rmSnooze").onclick=()=>{el.classList.remove("show");postponeTodo(todo,(todo.due||now())+3600e3);};
+  $("rmDone").onclick=()=>{el.classList.remove("show");completeTodo(todo);};
+}
+
+/* ---------- 匯出 / 匯入 ---------- */
+function exportMarkdown(){
+  let out="# 回棧 ReturnStack 匯出（"+new Date().toLocaleString("zh-TW")+"）\n\n";
+  out+="## 中斷棧順序\n"+(S.stack.map((id,i)=>{const c=byId(id);return c?(i+1)+". "+titleOf(c):"";}).filter(Boolean).join("\n")||"（空）")+"\n\n";
+  for(const c of S.contexts){
+    out+="---\n\n## "+titleOf(c)+"\n\n";
+    out+="- 類型："+c.type+"｜狀態："+c.status+(projectOf(c)?"｜專案：#"+projectOf(c):"")+
+      (c.parentId&&byId(c.parentId)?"｜母卡："+titleOf(byId(c.parentId)):"")+
+      "｜更新："+new Date(c.updatedAt).toLocaleString("zh-TW")+"\n\n";
+    out+=(c.body||"")+"\n\n";
+  }
+  return out;
+}
+async function doExport(kind){
+  captureEditorState();
+  const content=kind==="json"?JSON.stringify(S,null,2):exportMarkdown();
+  try{
+    const path=await window.rsExport(kind,content);
+    flashBanner("已匯出到："+path);
+  }catch(e){flashBanner("匯出失敗："+e);}
+}
+
+/* ---------- 對話框：引導 / 設定 / 擱著 ---------- */
+function openGuide(){
+  $("guideDialog").innerHTML=
+    "<h2>回棧 ReturnStack</h2><p>它不是筆記軟體，是你大腦的中斷堆疊。沒有資料夾、沒有分頁、沒有存檔按鈕——每一鍵都自動保存，Windows 強制重開機也不怕。</p>"+
+    "<p><b>1. ⚡ 被打斷了</b>：現在的東西整包推入左邊的棧（連游標位置），立刻開空白頁寫插單。</p>"+
+    "<p><b>2. 🌿 開支線</b>：follow-up 開子卡，永遠連回母卡。</p>"+
+    "<p><b>3. ↩ 回上一層</b>：棧頂彈回來，告訴你離開多久、停在哪行、下一步是什麼。</p>"+
+    '<p class="small">快速捕捉 Enter＝插話（只丟收件匣，不離開現在）；Shift+Enter＝插單（切換）。<br>'+
+    "待辦打 <span class='kbd'>- [ ] 事情 @明天 09:00 !!</span>，!! 是重要強提醒。<br>"+
+    "全域熱鍵 <span class='kbd'>Ctrl+Alt+Space</span> 叫出/收起；關閉視窗只是縮到系統匣。範例都可以刪。</p>"+
+    '<div class="ops"><button class="primary" id="guideOk">開始用</button></div>';
+  $("guideOverlay").classList.add("show");
+  $("guideOk").onclick=()=>{$("guideOverlay").classList.remove("show");S.settings.guideSeen=true;scheduleSave();$("editor").focus();};
+}
+function openSettings(){
+  $("settingsDialog").innerHTML=
+    "<h2>設定與備份</h2>"+
+    '<label class="row"><input type="checkbox" id="setAutostart" '+(S.settings.autostart?"checked":"")+"> 開機自動啟動並縮到系統匣（使用者層級，不用管理員）</label>"+
+    '<label class="row"><input type="checkbox" id="setLight" '+(S.settings.theme==="light"?"checked":"")+"> 淺色主題（預設深色護眼）</label>"+
+    '<p class="small">目前開機自啟狀態：<b>'+(INFO.autostart?"已開啟":"未開啟")+"</b>；全域熱鍵 Ctrl+Alt+Space：<b>"+(INFO.hotkeyOK?"正常":"註冊失敗（可能與其他程式衝突）")+"</b><br>"+
+    "資料位置："+esc(INFO.dataDir)+"<br>整個資料夾複製走就是完整備份；資料只存本機，無帳號、無雲端、無網路請求。</p>"+
+    "<hr class='sep'><p><b>匯出 / 匯入</b></p>"+
+    '<div class="ops" style="justify-content:flex-start">'+
+    '<button id="expJson">匯出完整 JSON</button><button id="expMd">匯出全部 Markdown</button>'+
+    '<button id="impJson">匯入 JSON 還原</button></div>'+
+    '<p class="small">匯出檔會寫到資料夾的 exports 子資料夾，並顯示完整路徑。</p>'+
+    "<hr class='sep'>"+
+    '<div class="ops"><button id="setClose" class="primary">關閉</button></div>';
+  $("settingsOverlay").classList.add("show");
+  $("setAutostart").onchange=async e=>{
+    S.settings.autostart=e.target.checked;scheduleSave();
+    try{await window.rsSetAutostart(e.target.checked);INFO.autostart=e.target.checked;}
+    catch(err){flashBanner("設定開機自啟失敗："+err);}
+  };
+  $("setLight").onchange=e=>{S.settings.theme=e.target.checked?"light":"dark";renderAll();scheduleSave();};
+  $("expJson").onclick=()=>doExport("json");
+  $("expMd").onclick=()=>doExport("md");
+  $("impJson").onclick=()=>$("importFile").click();
+  $("setClose").onclick=()=>$("settingsOverlay").classList.remove("show");
+}
+function openParkDialog(){
+  const d=new Date();
+  const tomorrow=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1,9,0);
+  const p=n=>String(n).padStart(2,"0");
+  const def=tomorrow.getFullYear()+"-"+p(tomorrow.getMonth()+1)+"-"+p(tomorrow.getDate())+"T09:00";
+  $("parkDialog").innerHTML="<h2>先擱著</h2><p>把目前的 context 停到指定時間，時間到它會自己浮回棧的最上面。不用設提醒、不用建待辦——擱著就是一種承諾。</p>"+
+    '<p><input type="datetime-local" id="parkWhen" value="'+def+'" style="width:100%"></p>'+
+    '<div class="ops"><button id="parkTomorrow">明天早上</button><button id="parkCancel">取消</button><button class="primary" id="parkOk">擱著</button></div>';
+  $("parkOverlay").classList.add("show");
+  const close=()=>$("parkOverlay").classList.remove("show");
+  $("parkCancel").onclick=close;
+  $("parkTomorrow").onclick=()=>{close();parkCurrent(tomorrow.getTime());};
+  $("parkOk").onclick=()=>{const v=$("parkWhen").value;close();if(v)parkCurrent(new Date(v).getTime());};
+}
+
+/* ---------- 搜尋即切換 ---------- */
+function doSearch(q){
+  const box=$("searchResults");
+  q=q.trim().toLowerCase();
+  if(!q){box.className="";box.innerHTML="";return;}
+  const hits=S.contexts.filter(c=>c.status!=="done"&&
+    (titleOf(c).toLowerCase().includes(q)||(c.body||"").toLowerCase().includes(q)||projectOf(c).toLowerCase().includes(q)))
+    .slice(0,15);
+  box.innerHTML=hits.length?hits.map(c=>cardHTML(c)).join(""):'<div class="empty">找不到「'+esc(q)+'」</div>';
+  box.className="show";
+  box.querySelectorAll("[data-switch]").forEach(n=>n.onclick=()=>{
+    box.className="";$("search").value="";switchTo(n.dataset.switch);
+  });
+}
+
+/* ---------- 事件 ---------- */
+function bindEvents(){
+  $("btnInterrupt").onclick=interrupt;
+  $("btnBranch").onclick=branch;
+  $("btnReturn").onclick=returnTop;
+  $("btnSettings").onclick=openSettings;
+  $("capture").addEventListener("keydown",e=>{
+    if(e.key==="Enter"){e.preventDefault();capture(e.shiftKey);}
+  });
+  $("search").addEventListener("input",e=>doSearch(e.target.value));
+  $("search").addEventListener("keydown",e=>{if(e.key==="Escape"){$("searchResults").className="";$("editor").focus();}});
+  const ed=$("editor");
+  ed.addEventListener("input",()=>{
+    const c=cur();if(!c)return;
+    c.body=ed.value;c.cursor=ed.selectionStart;c.scroll=ed.scrollTop;c.updatedAt=now();
+    // 標題自動取第一行（除非已自訂且第一行不是標題）
+    const first=(ed.value.split("\n").map(s=>s.trim()).find(s=>s)||"").replace(/^#+\s*/,"");
+    c.title=first.slice(0,60);
+    if(viewMode!=="edit")$("preview").innerHTML=renderMarkdown(ed.value);
+    renderLeft();renderRight();renderFloatBar();
+    const tEl=$("ctxTitle");if(tEl)tEl.innerHTML='<span class="dot" style="background:'+projColor(projectOf(c))+'"></span>'+esc(titleOf(c));
+    scheduleSave();
+  });
+  ed.addEventListener("keyup",()=>{const c=cur();if(c){c.cursor=ed.selectionStart;c.scroll=ed.scrollTop;}});
+  ed.addEventListener("click",()=>{const c=cur();if(c)c.cursor=ed.selectionStart;});
+  ed.addEventListener("blur",()=>{captureEditorState();saveNow();});
+  document.addEventListener("keydown",e=>{
+    if(e.ctrlKey&&e.key.toLowerCase()==="k"){e.preventDefault();$("capture").focus();}
+    else if(e.ctrlKey&&e.shiftKey&&e.key==="Enter"){e.preventDefault();interrupt();}
+    else if(e.altKey&&e.key==="ArrowLeft"){e.preventDefault();returnTop();}
+    else if(e.ctrlKey&&e.key.toLowerCase()==="f"){e.preventDefault();$("search").focus();}
+  });
+  $("importFile").addEventListener("change",e=>{
+    const f=e.target.files[0];if(!f)return;
+    const reader=new FileReader();
+    reader.onload=()=>{
+      try{
+        const data=JSON.parse(reader.result);
+        if(!data.contexts||!Array.isArray(data.contexts))throw new Error("格式不對");
+        snapshotUndo("已匯入備份");
+        S=data;if(!S.settings)S.settings={theme:"dark",autostart:true,guideSeen:true};
+        if(!S.notified)S.notified={};if(!S.stack)S.stack=[];
+        if(!cur())S.currentId=S.contexts[0]&&S.contexts[0].id;
+        $("settingsOverlay").classList.remove("show");
+        renderAll();saveNow();flashBanner("匯入完成，棧與待辦都回來了。");
+      }catch(err){flashBanner("匯入失敗："+err.message);}
+    };
+    reader.readAsText(f);
+    e.target.value="";
+  });
+  for(const id of["guideOverlay","settingsOverlay","parkOverlay"]){
+    $(id).addEventListener("click",e=>{if(e.target===$(id))$(id).classList.remove("show");});
+  }
+}
+
+/* ---------- 初始化 ---------- */
+async function init(){
+  let raw="";
+  try{raw=await window.rsLoad();}catch(e){console.error(e);}
+  if(raw){
+    try{S=JSON.parse(raw);}catch(e){S=null;}
+  }
+  if(!S||!Array.isArray(S.contexts))S=seedState();
+  if(!S.settings)S.settings={theme:"dark",autostart:true,guideSeen:false};
+  if(!S.notified)S.notified={};
+  if(!S.stack)S.stack=[];
+  if(!cur()){const n=blankCtx();S.contexts.push(n);S.currentId=n.id;}
+  try{INFO=JSON.parse(await window.rsInfo());}catch(e){}
+  // 開機自啟：依設定套用（首次預設開啟，設定裡看得到狀態、可關）
+  if(S.settings.autostart&&window.rsSetAutostart){
+    try{await window.rsSetAutostart(true);INFO.autostart=true;}catch(e){}
+  }
+  bindEvents();
+  renderAll();
+  restoreEditor(cur());
+  checkParked();checkReminders();
+  if(!S.settings.guideSeen)openGuide();
+  setInterval(()=>{checkParked();checkReminders();renderLeft();renderFloatBar();renderStatus();},30000);
+  saveNow();
+}
+init();
+</script>
+</body>
+</html>
