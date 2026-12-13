@@ -57,27 +57,29 @@ type vscodeScanResult struct {
 	ScannedAt int64        `json:"scannedAt"`
 }
 
+// backupRoots resolves which Backups folders to look at: a custom path
+// (portable VS Code) or the standard Code + Code - Insiders locations.
+func backupRoots(customPath string) []vscodeRoot {
+	if strings.TrimSpace(customPath) != "" {
+		return []vscodeRoot{{Label: "自訂路徑", Path: normalizeBackupsPath(customPath)}}
+	}
+	appData := os.Getenv("APPDATA")
+	if appData == "" {
+		if cfg, err := os.UserConfigDir(); err == nil {
+			appData = cfg
+		}
+	}
+	return []vscodeRoot{
+		{Label: "VS Code", Path: filepath.Join(appData, "Code", "Backups")},
+		{Label: "VS Code Insiders", Path: filepath.Join(appData, "Code - Insiders", "Backups")},
+	}
+}
+
 // scanVSCodeBackups is the bridge entry point. customPath may be empty
 // (auto-detect Code + Code - Insiders), a Backups folder, or its parent
 // (portable VS Code data folder).
 func scanVSCodeBackups(customPath string) (string, error) {
-	var roots []vscodeRoot
-	if strings.TrimSpace(customPath) != "" {
-		p := normalizeBackupsPath(customPath)
-		roots = append(roots, vscodeRoot{Label: "自訂路徑", Path: p})
-	} else {
-		appData := os.Getenv("APPDATA")
-		if appData == "" {
-			if cfg, err := os.UserConfigDir(); err == nil {
-				appData = cfg
-			}
-		}
-		roots = append(roots,
-			vscodeRoot{Label: "VS Code", Path: filepath.Join(appData, "Code", "Backups")},
-			vscodeRoot{Label: "VS Code Insiders", Path: filepath.Join(appData, "Code - Insiders", "Backups")},
-		)
-	}
-	res := scanBackupRoots(roots)
+	res := scanBackupRoots(backupRoots(customPath))
 	b, err := json.Marshal(res)
 	return string(b), err
 }
@@ -116,9 +118,23 @@ func scanBackupRoots(roots []vscodeRoot) vscodeScanResult {
 	return res
 }
 
-func scanOneBackupsRoot(label, root string, wsNames map[string]string) ([]vscodeItem, []string) {
-	var items []vscodeItem
-	var errs []string
+// backupFileRef is one backup file found by directory listing only
+// (metadata, no content read) — the guard scan uses these so its periodic
+// checks stay cheap.
+type backupFileRef struct {
+	Label         string
+	WorkspaceID   string
+	WorkspacePath string
+	Scheme        string
+	Path          string
+	Size          int64
+	ModifiedAt    int64
+}
+
+// listBackupFiles enumerates backup files under one root without reading
+// their contents.
+func listBackupFiles(label, root string, wsNames map[string]string) ([]backupFileRef, []string) {
+	var refs []backupFileRef
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, []string{fmt.Sprintf("%s：讀不到 %s（%v）", label, root, err)}
@@ -155,14 +171,31 @@ func scanOneBackupsRoot(label, root string, wsNames map[string]string) ([]vscode
 					continue
 				}
 				full := filepath.Join(ws.path, scheme, fe.Name())
-				item, err := parseBackupFile(label, ws.id, wsNames[ws.id], scheme, full)
-				if err != nil {
-					errs = append(errs, fmt.Sprintf("%s：%v", full, err))
-					continue
+				ref := backupFileRef{
+					Label: label, WorkspaceID: ws.id, WorkspacePath: wsNames[ws.id],
+					Scheme: scheme, Path: full,
 				}
-				items = append(items, item)
+				if info, err := fe.Info(); err == nil {
+					ref.Size = info.Size()
+					ref.ModifiedAt = info.ModTime().UnixMilli()
+				}
+				refs = append(refs, ref)
 			}
 		}
+	}
+	return refs, nil
+}
+
+func scanOneBackupsRoot(label, root string, wsNames map[string]string) ([]vscodeItem, []string) {
+	refs, errs := listBackupFiles(label, root, wsNames)
+	var items []vscodeItem
+	for _, ref := range refs {
+		item, err := parseBackupFile(ref.Label, ref.WorkspaceID, ref.WorkspacePath, ref.Scheme, ref.Path)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("%s：%v", ref.Path, err))
+			continue
+		}
+		items = append(items, item)
 	}
 	return items, errs
 }

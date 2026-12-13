@@ -112,6 +112,15 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:14px 0}
 .badge.skipb{color:var(--danger);border-color:var(--danger)}
 .vscBar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
 .vscBar input[type=text]{flex:1;min-width:160px}
+#btnVSCode .guardBadge{display:none;background:var(--warm);color:#1e1e1e;border-radius:10px;padding:0 7px;margin-left:6px;font-weight:700;font-size:11.5px}
+#btnVSCode .guardBadge.show{display:inline-block}
+#wrapDialog,#briefDialog{width:640px}
+#weeklyDialog{width:720px}
+#weeklyText{width:100%;height:46vh;font-family:Consolas,"Microsoft JhengHei",monospace;font-size:13.5px;line-height:1.7}
+.top3Input{width:100%;margin:4px 0}
+.repSec{margin:12px 0 4px;font-weight:700}
+.repItem{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:7px 10px;margin-bottom:6px}
+.repItem .meta{color:var(--muted);font-size:12px}
 </style>
 </head>
 <body>
@@ -122,7 +131,8 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:14px 0}
   <button id="btnReturn" title="回到棧最上面那一層（Alt+←）">↩ 回上一層</button>
   <input id="capture" placeholder="快速捕捉：Enter＝插話（只丟進收件匣）／Shift+Enter＝插單（推入棧切換）">
   <input id="search" placeholder="🔍 搜尋即切換">
-  <button id="btnVSCode" title="把 VSCode 裡未存檔的分頁一次搬進回棧">⬇ 匯入 VSCode 分頁</button>
+  <button id="btnVSCode" title="把 VSCode 裡未存檔的分頁一次搬進回棧">⬇ 匯入 VSCode 分頁<span class="guardBadge" id="guardBadge"></span></button>
+  <button id="btnWrap" title="下班收尾：整理棧、待辦與明天先做三件">🌙 下班收尾</button>
   <button id="btnSettings" title="設定、備份與匯出">⚙</button>
 </div>
 <div id="floatbar"></div>
@@ -146,10 +156,13 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:14px 0}
 <div class="overlay" id="settingsOverlay"><div class="dialog" id="settingsDialog"></div></div>
 <div class="overlay" id="parkOverlay"><div class="dialog" id="parkDialog"></div></div>
 <div class="overlay" id="vscodeOverlay"><div class="dialog" id="vscodeDialog"></div></div>
+<div class="overlay" id="wrapOverlay"><div class="dialog" id="wrapDialog"></div></div>
+<div class="overlay" id="briefOverlay"><div class="dialog" id="briefDialog"></div></div>
+<div class="overlay" id="weeklyOverlay"><div class="dialog" id="weeklyDialog"></div></div>
 <input type="file" id="importFile" accept=".json,application/json" style="display:none">
 <script>
 "use strict";
-/* ============ 回棧 ReturnStack v0.2 前端 ============ */
+/* ============ 回棧 ReturnStack v0.3 前端 ============ */
 const $=id=>document.getElementById(id);
 const now=()=>Date.now();
 const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36);
@@ -161,10 +174,20 @@ function fmtDur(ts){const m=Math.max(1,Math.round((now()-ts)/60000));if(m<60)ret
 function fmtDT(ts){const d=new Date(ts);const p=n=>String(n).padStart(2,"0");return (d.getMonth()+1)+"/"+d.getDate()+" "+p(d.getHours())+":"+p(d.getMinutes());}
 
 let S=null;           // 全部狀態
-let INFO={dataDir:"（讀取中）",autostart:false,hotkeyOK:true,version:"0.2.0"};
+let INFO={dataDir:"（讀取中）",autostart:false,hotkeyOK:true,version:"0.3.0"};
+let guardNew=null; // VSCode 守門：尚未匯入的新分頁數（null＝尚未檢查）
+const DEFAULT_SETTINGS={theme:"dark",autostart:true,guideSeen:false,
+  windowRestore:true,vscodeGuard:true,guardMinutes:2,briefing:true,vscodePath:""};
+function ensureSettings(){
+  S.settings=Object.assign({},DEFAULT_SETTINGS,S.settings||{});
+  if(!S.daily)S.daily={top3Date:"",top3:[],wrapUpAt:0,briefingShownDay:""};
+  if(!S.importedVSCode)S.importedVSCode={};
+  if(!S.notified)S.notified={};
+  if(!S.stack)S.stack=[];
+}
 let saveTimer=null,lastSaved="",undoSnap=null,undoTimer=null,viewMode="edit";
 
-function blankCtx(type){return{id:uid(),title:"",type:type||"想法",project:"",body:"",cursor:0,scroll:0,parentId:null,status:"active",createdAt:now(),updatedAt:now(),leftAt:null,interruptedBy:"",parkedUntil:null};}
+function blankCtx(type){return{id:uid(),title:"",type:type||"想法",project:"",body:"",cursor:0,scroll:0,parentId:null,status:"active",createdAt:now(),updatedAt:now(),leftAt:null,interruptedBy:"",parkedUntil:null,window:null,completedAt:null};}
 function cur(){return S.contexts.find(c=>c.id===S.currentId);}
 function byId(id){return S.contexts.find(c=>c.id===id);}
 function titleOf(c){if(!c)return"（無）";if(c.title)return c.title;const line=(c.body||"").split("\n").map(s=>s.trim()).find(s=>s);return line?line.replace(/^#+\s*/,"").slice(0,42):"（空白）";}
@@ -184,7 +207,8 @@ function seedState(){
     body:"# 老闆插單\n\n- [ ] 確認報表數字 "+fmt(at(0,16))+" !!\n\n處理完按「↩ 回上一層」就會回到剛才的 prompt。"});
   meeting.leftAt=now()-26*60000;meeting.interruptedBy="範例：老闆緊急插單";
   return{version:1,contexts:[prompt,meeting,bug,interrupt],currentId:prompt.id,
-    stack:[meeting.id],settings:{theme:"dark",autostart:true,guideSeen:false},notified:{},importedVSCode:{}};
+    stack:[meeting.id],settings:Object.assign({},DEFAULT_SETTINGS),notified:{},importedVSCode:{},
+    daily:{top3Date:"",top3:[],wrapUpAt:0,briefingShownDay:""}};
 }
 
 /* ---------- 保存（經 Go bridge 原子寫入） ---------- */
@@ -210,11 +234,39 @@ function captureEditorState(){
   c.body=$("editor").value;c.cursor=$("editor").selectionStart;c.scroll=$("editor").scrollTop;c.updatedAt=now();
 }
 function isBlank(c){return c&&!(c.body||"").trim()&&!c.title;}
-function pushCurrent(interruptedBy){
+/* 前景視窗還原：推入棧時記錄你剛才在哪個視窗（只存標題+程序名在本機）。
+   按鈕在回棧裡按，前景是回棧自己，所以 Go 那邊記的是「上一個非回棧視窗」。 */
+async function captureWindowInfo(){
+  if(!S.settings.windowRestore||!window.rsCaptureWindow)return null;
+  try{
+    const info=JSON.parse(await window.rsCaptureWindow());
+    return info&&info.found?info:null;
+  }catch(e){return null;}
+}
+function friendlyProcess(p){
+  const m={"code.exe":"VSCode","code - insiders.exe":"VSCode Insiders","ms-teams.exe":"Teams",
+    "teams.exe":"Teams","outlook.exe":"Outlook","chrome.exe":"Chrome","msedge.exe":"Edge",
+    "explorer.exe":"檔案總管","windowsterminal.exe":"Windows Terminal","powerpnt.exe":"PowerPoint",
+    "excel.exe":"Excel","winword.exe":"Word"};
+  return m[String(p||"").toLowerCase()]||String(p||"").replace(/\.exe$/i,"");
+}
+function windowLabelOf(w){
+  if(!w||!w.found)return"";
+  const app=friendlyProcess(w.process);let title=String(w.title||"").trim();
+  if(app==="VSCode"||app==="VSCode Insiders"){
+    const parts=title.split(" - ");
+    if(parts.length>=3)title=parts[parts.length-2];
+    else if(parts.length===2)title=parts[0];
+  }
+  if(title.length>28)title=title.slice(0,28)+"…";
+  return title?(app?app+" · "+title:title):app;
+}
+function pushCurrent(interruptedBy,winInfo){
   captureEditorState();
   const c=cur();if(!c)return;
   if(isBlank(c)){S.contexts=S.contexts.filter(x=>x.id!==c.id);return;}
   c.leftAt=now();c.interruptedBy=interruptedBy||"";
+  if(winInfo!==undefined)c.window=winInfo;
   S.stack=S.stack.filter(id=>id!==c.id);
   S.stack.unshift(c.id);
   maybeDeepStackHint();
@@ -240,24 +292,41 @@ function switchTo(id,opts){
   restoreEditor(target);
   scheduleSave();
 }
-function interrupt(){
+async function interrupt(){
   const title="插單 "+new Date().toTimeString().slice(0,5);
-  pushCurrent(title);
+  const win=await captureWindowInfo();
+  pushCurrent(title,win);
   const c=blankCtx("插單");S.contexts.push(c);S.currentId=c.id;
   renderAll();$("editor").focus();scheduleSave();
 }
-function branch(){
+async function branch(){
   captureEditorState();
   const parent=cur();if(!parent)return;
+  const win=await captureWindowInfo();
   const child=blankCtx(parent.type==="Prompt"?"Prompt":"想法");
   child.parentId=parent.id;child.project=projectOf(parent);
   child.body="# 支線："+titleOf(parent)+"\n\n";
   S.contexts.push(child);
-  pushCurrent("支線："+titleOf(parent));
+  pushCurrent("支線："+titleOf(parent),win);
   S.currentId=child.id;
   renderAll();
   const ed=$("editor");ed.focus();ed.setSelectionRange(ed.value.length,ed.value.length);
   scheduleSave();
+}
+async function restoreWindowFor(c){
+  if(!S.settings.windowRestore||!c.window||!c.window.found||!window.rsRestoreWindow)return;
+  // 先讓使用者看到回返橫幅，再切視窗；失敗就誠實寫在橫幅上
+  await new Promise(r=>setTimeout(r,700));
+  try{
+    const res=JSON.parse(await window.rsRestoreWindow(JSON.stringify(c.window)));
+    const b=$("banner");
+    if(res.ok){
+      b.innerHTML+=" <br>🪟 已切回「"+esc(windowLabelOf(c.window))+"」視窗。";
+    }else{
+      b.innerHTML+=" <br>🪟 "+esc(res.reason||("視窗還原失敗，請手動切換到「"+windowLabelOf(c.window)+"」"));
+      b.classList.add("show");
+    }
+  }catch(e){/* bridge 不在（例如原型環境）就安靜跳過 */}
 }
 function returnTop(){
   if(!S.stack.length){flashBanner("棧是空的——你沒有欠自己任何「等一下要回去」的地方。");return;}
@@ -271,12 +340,13 @@ function returnTop(){
   target.status="active";
   S.currentId=targetId;
   renderAll();showReturnBanner(target);restoreEditor(target);scheduleSave();
+  restoreWindowFor(target);
 }
 function completeCurrent(){
   captureEditorState();
   const c=cur();if(!c)return;
   snapshotUndo("已完成「"+titleOf(c)+"」");
-  c.status="done";c.updatedAt=now();
+  c.status="done";c.updatedAt=now();c.completedAt=now();
   S.stack=S.stack.filter(id=>id!==c.id);
   if(S.stack.length){const t=byId(S.stack.shift());S.currentId=t?t.id:null;}
   else{const n=blankCtx();S.contexts.push(n);S.currentId=n.id;}
@@ -332,11 +402,12 @@ function restoreEditor(c){
 }
 
 /* ---------- 快速捕捉：插話 / 插單 ---------- */
-function capture(switchOver){
+async function capture(switchOver){
   const input=$("capture");const text=input.value.trim();if(!text)return;
   input.value="";
   if(switchOver){
-    pushCurrent(text.slice(0,40));
+    const win=await captureWindowInfo();
+    pushCurrent(text.slice(0,40),win);
     const c=blankCtx("插單");c.body=text+"\n";S.contexts.push(c);S.currentId=c.id;
     renderAll();const ed=$("editor");ed.focus();ed.setSelectionRange(ed.value.length,ed.value.length);
   }else{
@@ -507,7 +578,8 @@ function cardHTML(c,extra){
   const p=projectOf(c);
   return '<div class="card '+tempClass(c)+'" data-switch="'+c.id+'">'+
     '<div class="t"><span class="dot" style="background:'+projColor(p)+'"></span>'+esc(titleOf(c))+'</div>'+
-    '<div class="meta">'+esc(c.type)+(p?" · #"+esc(p):"")+(c.leftAt?" · 離開 "+fmtAgo(c.leftAt):"")+(extra||"")+'</div>'+
+    '<div class="meta">'+esc(c.type)+(p?" · #"+esc(p):"")+(c.leftAt?" · 離開 "+fmtAgo(c.leftAt):"")+
+    (windowLabelOf(c.window)?" · 來自 "+esc(windowLabelOf(c.window)):"")+(extra||"")+'</div>'+
     (nextStepOf(c)?'<div class="cue">下一步：'+esc(nextStepOf(c).slice(0,44))+'</div>':"")+"</div>";
 }
 function renderLeft(){
@@ -535,7 +607,7 @@ function renderCenter(){
   const parent=c.parentId?byId(c.parentId):null;
   const children=S.contexts.filter(x=>x.parentId===c.id&&x.status!=="done");
   let h='<div id="ctxTitle"><span class="dot" style="background:'+projColor(p)+'"></span>'+esc(titleOf(c))+"</div>";
-  h+='<select id="typeSel">'+["想法","Prompt","會議","插單","待辦","問題"].map(t=>'<option '+(c.type===t?"selected":"")+">"+t+"</option>").join("")+"</select>";
+  h+='<select id="typeSel">'+["想法","Prompt","會議","插單","待辦","問題","週報"].map(t=>'<option '+(c.type===t?"selected":"")+">"+t+"</option>").join("")+"</select>";
   if(parent)h+='<span class="chip" id="goParent">← 母卡：'+esc(titleOf(parent).slice(0,20))+"</span>";
   h+=children.map(x=>'<span class="chip" data-child="'+x.id+'">🌿 '+esc(titleOf(x).slice(0,20))+"</span>").join("");
   h+=vars.map(v=>'<span class="chip var">{{'+esc(v)+"}}</span>").join("");
@@ -638,6 +710,7 @@ function renderStatus(){
     "<span>棧深 "+S.stack.length+"</span>"+
     "<span>今天到期/逾期 "+dueToday+"</span>"+
     "<span>待辦 "+todos.length+"</span>"+
+    (guardNew!==null&&guardNew>0?"<span>⬇ VSCode 新分頁 "+guardNew+"</span>":"")+
     '<span class="grow"></span>'+
     "<span>Ctrl+Alt+Space 叫出/收起 · Ctrl+K 捕捉 · Alt+← 回上一層</span>"+
     "<span>資料："+esc(INFO.dataDir)+"</span>";
@@ -773,7 +846,10 @@ function renderVSCodeDialog(customPath){
      (items.length?'<button class="primary" id="vscImport">匯入選取的</button>':"")+"</div>";
   $("vscodeDialog").innerHTML=h;
   $("vscCancel").onclick=()=>$("vscodeOverlay").classList.remove("show");
-  $("vscRescan").onclick=()=>openVSCodeImport($("vscPath").value.trim());
+  $("vscRescan").onclick=()=>{
+    S.settings.vscodePath=$("vscPath").value.trim();scheduleSave();
+    openVSCodeImport(S.settings.vscodePath);
+  };
   if(!items.length)return;
   const renderList=()=>{
     const q=($("vscSearch").value||"").trim().toLowerCase();
@@ -830,6 +906,159 @@ function doVSCodeImport(){
   renderAll();scheduleSave();
   flashBanner("匯入完成："+picked.length+" 個分頁已放進"+(dest==="stack"?"棧":"收件匣")+"。確認內容沒問題後，VSCode 的分頁就可以關了。");
   maybeDeepStackHint();
+  checkVSCodeGuard(); // 更新守門徽章
+}
+
+/* ---------- VSCode 分頁守門（安靜徽章，不跳通知） ---------- */
+let guardTimer=null;
+async function checkVSCodeGuard(){
+  if(!S.settings.vscodeGuard||!window.rsVSCodeGuard)return;
+  try{
+    const res=JSON.parse(await window.rsVSCodeGuard(
+      JSON.stringify(Object.keys(S.importedVSCode||{})),S.settings.vscodePath||""));
+    guardNew=res.rootsExist?res.newCount:0;
+  }catch(e){guardNew=null;return;}
+  const badge=$("guardBadge");
+  if(guardNew>0){badge.textContent=guardNew;badge.classList.add("show");}
+  else{badge.textContent="";badge.classList.remove("show");}
+  if(window.rsSetTrayTip){
+    const tip=guardNew>0
+      ?"回棧 ReturnStack — VSCode 有 "+guardNew+" 個未存檔分頁尚未匯入（Ctrl+Alt+Space）"
+      :"回棧 ReturnStack（Ctrl+Alt+Space）";
+    window.rsSetTrayTip(tip).catch(()=>{});
+  }
+  renderStatus();
+}
+function restartGuardTimer(){
+  clearInterval(guardTimer);
+  if(!S.settings.vscodeGuard){
+    guardNew=null;$("guardBadge").classList.remove("show");renderStatus();return;
+  }
+  const mins=Math.max(1,Number(S.settings.guardMinutes)||2);
+  guardTimer=setInterval(checkVSCodeGuard,mins*60000);
+}
+
+/* ---------- 下班收尾 / 開工簡報 / 週報草稿 ---------- */
+async function fetchReport(kind){
+  captureEditorState();
+  return JSON.parse(await window.rsReport(kind,JSON.stringify(S)));
+}
+function repTodoHTML(t){
+  return '<div class="repItem">'+esc(t.text)+
+    ' <span class="meta">（'+esc(t.ctxTitle)+(t.due?" · "+dueLabel(t.due):"")+
+    (t.boss?" · !!":"")+(t.waiting?" · 等了約 "+t.waitDays+" 天":"")+"）</span></div>";
+}
+async function openWrapUp(){
+  $("wrapOverlay").classList.add("show");
+  $("wrapDialog").innerHTML="<h2>🌙 下班收尾</h2><p>整理中…</p>";
+  let rep;
+  try{rep=await fetchReport("wrap");}
+  catch(e){$("wrapDialog").innerHTML="<h2>🌙 下班收尾</h2><p>產生失敗："+esc(e)+"</p>";return;}
+  const existing=(S.daily.top3Date===rep.tomorrowKey)?S.daily.top3:[];
+  const top3=[0,1,2].map(i=>existing[i]||rep.suggestedTop3[i]||"");
+  let h="<h2>🌙 下班收尾</h2>";
+  h+='<p class="small">把今天收好，明天打開回棧第一眼就是開工簡報。這裡只整理你自己的東西，不會跳通知吵你。</p>';
+  h+='<div class="repSec">中斷棧還剩 '+rep.stack.length+" 層</div>";
+  h+=rep.stack.length?rep.stack.map(s=>'<div class="repItem">'+esc(s.title)+
+    (s.windowLabel?' <span class="meta">來自 '+esc(s.windowLabel)+"</span>":"")+
+    (s.nextStep?'<div class="meta">下一步：'+esc(s.nextStep)+"</div>":"")+"</div>").join("")
+    :'<div class="empty">棧是空的，今天沒有欠自己的。</div>';
+  if(rep.overdue.length)h+='<div class="repSec">逾期待辦（'+rep.overdue.length+"）</div>"+rep.overdue.map(repTodoHTML).join("");
+  if(rep.dueTomorrow.length)h+='<div class="repSec">明天到期（'+rep.dueTomorrow.length+"）</div>"+rep.dueTomorrow.map(repTodoHTML).join("");
+  if(rep.waiting.length)h+='<div class="repSec">等別人回覆（'+rep.waiting.length+"）</div>"+rep.waiting.map(repTodoHTML).join("");
+  if(rep.inboxCount)h+='<p class="small">收件匣有 '+rep.inboxCount+" 件未整理，明天有空再分。</p>";
+  h+='<div class="repSec">明天先做三件（可改）</div>';
+  h+=top3.map((v,i)=>'<input class="top3Input" id="top3_'+i+'" value="'+esc(v)+'" placeholder="第 '+(i+1)+' 件">').join("");
+  h+='<div class="ops"><button id="wrapWeekly">📋 產生週報草稿</button><button id="wrapCancel">取消</button>'+
+     '<button class="primary" id="wrapSave">收尾完成，明天見</button></div>';
+  $("wrapDialog").innerHTML=h;
+  $("wrapCancel").onclick=()=>$("wrapOverlay").classList.remove("show");
+  $("wrapWeekly").onclick=()=>{$("wrapOverlay").classList.remove("show");openWeekly();};
+  $("wrapSave").onclick=()=>{
+    S.daily.top3=[0,1,2].map(i=>$("top3_"+i).value.trim()).filter(Boolean);
+    S.daily.top3Date=rep.tomorrowKey;
+    S.daily.wrapUpAt=now();
+    $("wrapOverlay").classList.remove("show");
+    scheduleSave();
+    flashBanner("收尾完成。明天打開回棧，開工簡報會把這三件放在第一眼。");
+  };
+}
+async function openBriefing(manual){
+  let rep;
+  try{rep=await fetchReport("brief");}
+  catch(e){if(manual)flashBanner("簡報產生失敗："+e);return;}
+  const hasContent=rep.top3.length||rep.todayBoss.length||rep.overdue.length||rep.stackTop||guardNew>0;
+  if(!hasContent&&!manual)return;
+  let h="<h2>☀️ 開工簡報</h2>";
+  if(rep.top3.length){
+    h+='<div class="repSec">昨天收尾時說的先做三件</div>'+
+      rep.top3.map((s,i)=>'<div class="repItem">'+(i+1)+". "+esc(s)+"</div>").join("");
+  }
+  if(rep.todayBoss.length)
+    h+='<div class="repSec">🔥 今天到期的 !! 待辦（'+rep.todayBoss.length+"）</div>"+rep.todayBoss.map(repTodoHTML).join("");
+  if(rep.overdue.length)
+    h+='<div class="repSec">逾期（'+rep.overdue.length+"）</div>"+rep.overdue.slice(0,5).map(repTodoHTML).join("");
+  if(rep.stackTop)
+    h+='<div class="repSec">棧頂（共 '+rep.stackDepth+" 層）</div>"+
+      '<div class="repItem">'+esc(rep.stackTop.title)+
+      (rep.stackTop.windowLabel?' <span class="meta">來自 '+esc(rep.stackTop.windowLabel)+"</span>":"")+
+      (rep.stackTop.nextStep?'<div class="meta">下一步：'+esc(rep.stackTop.nextStep)+"</div>":"")+"</div>";
+  if(guardNew>0)
+    h+='<p class="small">⬇ VSCode 有 '+guardNew+" 個未存檔分頁尚未匯入，點頂部「匯入 VSCode 分頁」一次搬進來。</p>";
+  if(!hasContent)h+='<p class="small">今天沒有排定的事，棧也是空的。乾淨的一天。</p>';
+  h+='<div class="ops"><button id="briefWrap">🌙 下班收尾</button>'+
+     '<button class="primary" id="briefOk">開始工作</button></div>';
+  $("briefDialog").innerHTML=h;
+  $("briefOverlay").classList.add("show");
+  const close=()=>{
+    $("briefOverlay").classList.remove("show");
+    S.daily.briefingShownDay=rep.todayKey;scheduleSave();$("editor").focus();
+  };
+  $("briefOk").onclick=close;
+  $("briefWrap").onclick=()=>{close();openWrapUp();};
+}
+function maybeShowBriefing(){
+  if(!S.settings.briefing||!S.settings.guideSeen)return;
+  const d=new Date();const p=n=>String(n).padStart(2,"0");
+  const todayKey=d.getFullYear()+"-"+p(d.getMonth()+1)+"-"+p(d.getDate());
+  if(S.daily.briefingShownDay===todayKey)return;
+  if(document.hidden){
+    // 開機自啟縮在系統匣時先不顯示，等第一次真的打開視窗
+    const onVis=()=>{
+      if(!document.hidden){document.removeEventListener("visibilitychange",onVis);maybeShowBriefing();}
+    };
+    document.addEventListener("visibilitychange",onVis);
+    return;
+  }
+  openBriefing(false);
+}
+async function openWeekly(){
+  $("weeklyOverlay").classList.add("show");
+  $("weeklyDialog").innerHTML="<h2>📋 週報草稿</h2><p>產生中…</p>";
+  let md;
+  try{md=(await fetchReport("weekly")).markdown;}
+  catch(e){$("weeklyDialog").innerHTML="<h2>📋 週報草稿</h2><p>產生失敗："+esc(e)+"</p>";return;}
+  $("weeklyDialog").innerHTML="<h2>📋 週報草稿</h2>"+
+    '<p class="small">依本週 context（完成／進行中／支線結論）、完成待辦與專案分組在本機產生，沒有呼叫任何 AI 或網路。修飾後再交出。</p>'+
+    '<textarea id="weeklyText">'+esc(md)+"</textarea>"+
+    '<div class="ops"><button id="weeklyCancel">關閉</button>'+
+    '<button id="weeklySave">存成新 context</button>'+
+    '<button class="primary" id="weeklyCopy">複製全文</button></div>';
+  $("weeklyCancel").onclick=()=>$("weeklyOverlay").classList.remove("show");
+  $("weeklyCopy").onclick=async()=>{
+    try{await navigator.clipboard.writeText($("weeklyText").value);}
+    catch(e){$("weeklyText").select();document.execCommand("copy");}
+    flashBanner("週報草稿已複製。");
+  };
+  $("weeklySave").onclick=()=>{
+    captureEditorState();
+    const c=blankCtx("週報");
+    c.body=$("weeklyText").value;c.title=c.body.split("\n")[0].replace(/^#+\s*/,"");
+    c.status="inbox";S.contexts.push(c);
+    $("weeklyOverlay").classList.remove("show");
+    renderAll();scheduleSave();
+    flashBanner("已存進收件匣，點左邊就可以打開修改。");
+  };
 }
 
 /* ---------- 對話框：引導 / 設定 / 擱著 ---------- */
@@ -851,6 +1080,15 @@ function openSettings(){
     "<h2>設定與備份</h2>"+
     '<label class="row"><input type="checkbox" id="setAutostart" '+(S.settings.autostart?"checked":"")+"> 開機自動啟動並縮到系統匣（使用者層級，不用管理員）</label>"+
     '<label class="row"><input type="checkbox" id="setLight" '+(S.settings.theme==="light"?"checked":"")+"> 淺色主題（預設深色護眼）</label>"+
+    "<hr class='sep'><p><b>前景視窗還原 / VSCode 守門 / 開工簡報</b></p>"+
+    '<label class="row"><input type="checkbox" id="setWindowRestore" '+(S.settings.windowRestore?"checked":"")+"> 被打斷時記錄原視窗，回上一層時切回去（只存視窗標題與程序名在本機）</label>"+
+    '<label class="row"><input type="checkbox" id="setGuard" '+(S.settings.vscodeGuard?"checked":"")+"> VSCode 分頁守門：定期檢查新的未存檔分頁，頂部按鈕顯示徽章（不跳通知）</label>"+
+    '<label class="row">守門檢查間隔 <select id="setGuardMins">'+
+      [1,2,5,10].map(m=>'<option value="'+m+'"'+(Number(S.settings.guardMinutes)===m?" selected":"")+">每 "+m+" 分鐘</option>").join("")+
+      "</select></label>"+
+    '<label class="row"><input type="checkbox" id="setBriefing" '+(S.settings.briefing?"checked":"")+"> 每天第一次打開顯示開工簡報（昨晚收尾的三件事＋今天 !! 待辦）</label>"+
+    '<div class="ops" style="justify-content:flex-start">'+
+    '<button id="replayBrief">重播開工簡報</button><button id="openWeeklyBtn">📋 產生週報草稿</button></div>'+
     '<p class="small">目前開機自啟狀態：<b>'+(INFO.autostart?"已開啟":"未開啟")+"</b>；全域熱鍵 Ctrl+Alt+Space：<b>"+(INFO.hotkeyOK?"正常":"註冊失敗（可能與其他程式衝突）")+"</b><br>"+
     "資料位置："+esc(INFO.dataDir)+"<br>整個資料夾複製走就是完整備份；資料只存本機，無帳號、無雲端、無網路請求。</p>"+
     "<hr class='sep'><p><b>匯出 / 匯入</b></p>"+
@@ -867,6 +1105,15 @@ function openSettings(){
     catch(err){flashBanner("設定開機自啟失敗："+err);}
   };
   $("setLight").onchange=e=>{S.settings.theme=e.target.checked?"light":"dark";renderAll();scheduleSave();};
+  $("setWindowRestore").onchange=e=>{S.settings.windowRestore=e.target.checked;scheduleSave();};
+  $("setGuard").onchange=e=>{
+    S.settings.vscodeGuard=e.target.checked;scheduleSave();restartGuardTimer();
+    if(e.target.checked)checkVSCodeGuard();
+  };
+  $("setGuardMins").onchange=e=>{S.settings.guardMinutes=Number(e.target.value);scheduleSave();restartGuardTimer();};
+  $("setBriefing").onchange=e=>{S.settings.briefing=e.target.checked;scheduleSave();};
+  $("replayBrief").onclick=()=>{$("settingsOverlay").classList.remove("show");openBriefing(true);};
+  $("openWeeklyBtn").onclick=()=>{$("settingsOverlay").classList.remove("show");openWeekly();};
   $("expJson").onclick=()=>doExport("json");
   $("expMd").onclick=()=>doExport("md");
   $("impJson").onclick=()=>$("importFile").click();
@@ -909,7 +1156,8 @@ function bindEvents(){
   $("btnBranch").onclick=branch;
   $("btnReturn").onclick=returnTop;
   $("btnSettings").onclick=openSettings;
-  $("btnVSCode").onclick=()=>openVSCodeImport("");
+  $("btnVSCode").onclick=()=>openVSCodeImport(S.settings.vscodePath||"");
+  $("btnWrap").onclick=openWrapUp;
   $("capture").addEventListener("keydown",e=>{
     if(e.key==="Enter"){e.preventDefault();capture(e.shiftKey);}
   });
@@ -944,8 +1192,7 @@ function bindEvents(){
         const data=JSON.parse(reader.result);
         if(!data.contexts||!Array.isArray(data.contexts))throw new Error("格式不對");
         snapshotUndo("已匯入備份");
-        S=data;if(!S.settings)S.settings={theme:"dark",autostart:true,guideSeen:true};
-        if(!S.notified)S.notified={};if(!S.stack)S.stack=[];if(!S.importedVSCode)S.importedVSCode={};
+        S=data;ensureSettings();S.settings.guideSeen=true;
         if(!cur())S.currentId=S.contexts[0]&&S.contexts[0].id;
         $("settingsOverlay").classList.remove("show");
         renderAll();saveNow();flashBanner("匯入完成，棧與待辦都回來了。");
@@ -954,7 +1201,7 @@ function bindEvents(){
     reader.readAsText(f);
     e.target.value="";
   });
-  for(const id of["guideOverlay","settingsOverlay","parkOverlay","vscodeOverlay"]){
+  for(const id of["guideOverlay","settingsOverlay","parkOverlay","vscodeOverlay","wrapOverlay","briefOverlay","weeklyOverlay"]){
     $(id).addEventListener("click",e=>{if(e.target===$(id))$(id).classList.remove("show");});
   }
 }
@@ -967,10 +1214,7 @@ async function init(){
     try{S=JSON.parse(raw);}catch(e){S=null;}
   }
   if(!S||!Array.isArray(S.contexts))S=seedState();
-  if(!S.settings)S.settings={theme:"dark",autostart:true,guideSeen:false};
-  if(!S.notified)S.notified={};
-  if(!S.importedVSCode)S.importedVSCode={};
-  if(!S.stack)S.stack=[];
+  ensureSettings();
   if(!cur()){const n=blankCtx();S.contexts.push(n);S.currentId=n.id;}
   try{INFO=JSON.parse(await window.rsInfo());}catch(e){}
   // 開機自啟：依設定套用（首次預設開啟，設定裡看得到狀態、可關）
@@ -983,6 +1227,8 @@ async function init(){
   checkParked();checkReminders();
   if(!S.settings.guideSeen)openGuide();
   setInterval(()=>{checkParked();checkReminders();renderLeft();renderFloatBar();renderStatus();},30000);
+  restartGuardTimer();
+  setTimeout(async()=>{await checkVSCodeGuard();maybeShowBriefing();},1500);
   saveNow();
 }
 init();

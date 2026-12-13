@@ -322,6 +322,19 @@ func startTray() {
 	<-trayReady
 }
 
+// setTrayTip updates the tray icon tooltip (VSCode guard badge lives here;
+// deliberately quiet — no balloon, no sound).
+func setTrayTip(tip string) (string, error) {
+	if trayHWND == 0 {
+		return "", fmt.Errorf("tray not ready")
+	}
+	nid.uFlags = nifTip
+	copyUTF16(nid.szTip[:], tip)
+	procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
+	nid.uFlags = nifMessage | nifIcon | nifTip
+	return "ok", nil
+}
+
 // notify shows a Windows balloon/toast notification via the tray icon.
 func notify(title, body string) (string, error) {
 	if trayHWND == 0 {

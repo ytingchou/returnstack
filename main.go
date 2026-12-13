@@ -1,6 +1,6 @@
 //go:build windows
 
-// ReturnStack 回棧 v0.2 — Windows 11 portable single exe.
+// ReturnStack 回棧 v0.3 — Windows 11 portable single exe.
 // No installer, no account, no network: state lives next to the exe in
 // ReturnStackData\state.json (atomic writes), UI is embedded HTML rendered
 // by the built-in WebView2 runtime.
@@ -33,6 +33,7 @@ func main() {
 	}
 
 	startTray()
+	startForegroundPoller() // remember last non-ReturnStack window for ⚡ capture
 
 	w := webview2.NewWithOptions(webview2.WebViewOptions{
 		Debug:    false,
@@ -66,12 +67,19 @@ func main() {
 			"exePath":   exePath,
 			"autostart": autostartEnabled(),
 			"hotkeyOK":  hotkeyOK,
-			"version":   "0.2.0",
+			"version":   "0.3.0",
 		}
 		b, err := json.Marshal(info)
 		return string(b), err
 	})
 	_ = w.Bind("rsScanVSCode", func(customPath string) (string, error) { return scanVSCodeBackups(customPath) })
+	_ = w.Bind("rsVSCodeGuard", func(importedJSON, customPath string) (string, error) {
+		return scanVSCodeGuard(importedJSON, customPath)
+	})
+	_ = w.Bind("rsCaptureWindow", func() (string, error) { return captureForegroundWindow() })
+	_ = w.Bind("rsRestoreWindow", func(infoJSON string) (string, error) { return restoreWindow(infoJSON) })
+	_ = w.Bind("rsReport", func(kind, stateJSON string) (string, error) { return buildReport(kind, stateJSON) })
+	_ = w.Bind("rsSetTrayTip", func(tip string) (string, error) { return setTrayTip(tip) })
 	_ = w.Bind("rsHide", func() (string, error) {
 		procShowWindow.Call(mainHWND, swHide)
 		return "ok", nil
