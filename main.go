@@ -1,4 +1,6 @@
-// ReturnStack 回棧 v0.1 — Windows 11 portable single exe.
+//go:build windows
+
+// ReturnStack 回棧 v0.2 — Windows 11 portable single exe.
 // No installer, no account, no network: state lives next to the exe in
 // ReturnStackData\state.json (atomic writes), UI is embedded HTML rendered
 // by the built-in WebView2 runtime.
@@ -64,11 +66,12 @@ func main() {
 			"exePath":   exePath,
 			"autostart": autostartEnabled(),
 			"hotkeyOK":  hotkeyOK,
-			"version":   "0.1.0",
+			"version":   "0.2.0",
 		}
 		b, err := json.Marshal(info)
 		return string(b), err
 	})
+	_ = w.Bind("rsScanVSCode", func(customPath string) (string, error) { return scanVSCodeBackups(customPath) })
 	_ = w.Bind("rsHide", func() (string, error) {
 		procShowWindow.Call(mainHWND, swHide)
 		return "ok", nil

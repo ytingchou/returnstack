@@ -1,3 +1,5 @@
+//go:build windows
+
 package main
 
 // Windows integration via direct Win32 syscalls (no cgo, cross-compiles

@@ -100,6 +100,18 @@ body.light #preview pre{background:#f0f0f0}
 label.row{display:flex;align-items:center;gap:9px;margin:9px 0;cursor:pointer}
 .small{font-size:12px;color:var(--muted);line-height:1.7}
 hr.sep{border:none;border-top:1px solid var(--border);margin:14px 0}
+#vscodeDialog{width:760px}
+.vscItem{display:flex;gap:10px;align-items:flex-start;background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:9px 12px;margin-bottom:8px}
+.vscItem .body{flex:1;min-width:0}
+.vscItem .t{font-weight:600}
+.vscItem .meta{color:var(--muted);font-size:12px;margin-top:2px;word-break:break-all}
+.vscItem pre{margin:6px 0 0;padding:7px 9px;background:var(--bg);border-radius:6px;font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-word;max-height:92px;overflow:hidden;color:var(--muted)}
+.vscItem.skip{opacity:.55}
+.badge{display:inline-block;padding:0 7px;border-radius:9px;font-size:11px;border:1px solid var(--border);color:var(--muted);margin-left:6px;vertical-align:middle}
+.badge.done{color:var(--accent2);border-color:var(--accent2)}
+.badge.skipb{color:var(--danger);border-color:var(--danger)}
+.vscBar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.vscBar input[type=text]{flex:1;min-width:160px}
 </style>
 </head>
 <body>
@@ -110,6 +122,7 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:14px 0}
   <button id="btnReturn" title="回到棧最上面那一層（Alt+←）">↩ 回上一層</button>
   <input id="capture" placeholder="快速捕捉：Enter＝插話（只丟進收件匣）／Shift+Enter＝插單（推入棧切換）">
   <input id="search" placeholder="🔍 搜尋即切換">
+  <button id="btnVSCode" title="把 VSCode 裡未存檔的分頁一次搬進回棧">⬇ 匯入 VSCode 分頁</button>
   <button id="btnSettings" title="設定、備份與匯出">⚙</button>
 </div>
 <div id="floatbar"></div>
@@ -132,10 +145,11 @@ hr.sep{border:none;border-top:1px solid var(--border);margin:14px 0}
 <div class="overlay" id="guideOverlay"><div class="dialog" id="guideDialog"></div></div>
 <div class="overlay" id="settingsOverlay"><div class="dialog" id="settingsDialog"></div></div>
 <div class="overlay" id="parkOverlay"><div class="dialog" id="parkDialog"></div></div>
+<div class="overlay" id="vscodeOverlay"><div class="dialog" id="vscodeDialog"></div></div>
 <input type="file" id="importFile" accept=".json,application/json" style="display:none">
 <script>
 "use strict";
-/* ============ 回棧 ReturnStack v0.1 前端 ============ */
+/* ============ 回棧 ReturnStack v0.2 前端 ============ */
 const $=id=>document.getElementById(id);
 const now=()=>Date.now();
 const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36);
@@ -147,7 +161,7 @@ function fmtDur(ts){const m=Math.max(1,Math.round((now()-ts)/60000));if(m<60)ret
 function fmtDT(ts){const d=new Date(ts);const p=n=>String(n).padStart(2,"0");return (d.getMonth()+1)+"/"+d.getDate()+" "+p(d.getHours())+":"+p(d.getMinutes());}
 
 let S=null;           // 全部狀態
-let INFO={dataDir:"（讀取中）",autostart:false,hotkeyOK:true,version:"0.1.0"};
+let INFO={dataDir:"（讀取中）",autostart:false,hotkeyOK:true,version:"0.2.0"};
 let saveTimer=null,lastSaved="",undoSnap=null,undoTimer=null,viewMode="edit";
 
 function blankCtx(type){return{id:uid(),title:"",type:type||"想法",project:"",body:"",cursor:0,scroll:0,parentId:null,status:"active",createdAt:now(),updatedAt:now(),leftAt:null,interruptedBy:"",parkedUntil:null};}
@@ -170,7 +184,7 @@ function seedState(){
     body:"# 老闆插單\n\n- [ ] 確認報表數字 "+fmt(at(0,16))+" !!\n\n處理完按「↩ 回上一層」就會回到剛才的 prompt。"});
   meeting.leftAt=now()-26*60000;meeting.interruptedBy="範例：老闆緊急插單";
   return{version:1,contexts:[prompt,meeting,bug,interrupt],currentId:prompt.id,
-    stack:[meeting.id],settings:{theme:"dark",autostart:true,guideSeen:false},notified:{}};
+    stack:[meeting.id],settings:{theme:"dark",autostart:true,guideSeen:false},notified:{},importedVSCode:{}};
 }
 
 /* ---------- 保存（經 Go bridge 原子寫入） ---------- */
@@ -703,6 +717,121 @@ async function doExport(kind){
   }catch(e){flashBanner("匯出失敗："+e);}
 }
 
+
+/* ---------- 匯入 VSCode 未存檔分頁 ---------- */
+let vscScan=null,vscChecked=new Set();
+function inferType(body){
+  if(/\{\{[^}]+\}\}/.test(body)||/prompt/i.test(body.slice(0,200)))return "Prompt";
+  if(/會議|週會|meeting/i.test(body.slice(0,300)))return "會議";
+  if(/bug|錯誤|失敗|回報/i.test(body.slice(0,300)))return "問題";
+  return "想法";
+}
+async function openVSCodeImport(customPath){
+  $("vscodeOverlay").classList.add("show");
+  $("vscodeDialog").innerHTML="<h2>匯入 VSCode 未存檔分頁</h2><p>掃描中…（唯讀，不會動 VSCode 的備份）</p>";
+  try{
+    vscScan=JSON.parse(await window.rsScanVSCode(customPath||""));
+  }catch(e){
+    $("vscodeDialog").innerHTML="<h2>匯入 VSCode 未存檔分頁</h2><p>掃描失敗："+esc(e)+"</p>"+
+      '<div class="ops"><button class="primary" onclick="document.getElementById(\'vscodeOverlay\').classList.remove(\'show\')">關閉</button></div>';
+    return;
+  }
+  if(!S.importedVSCode)S.importedVSCode={};
+  vscChecked=new Set(vscScan.items.filter(it=>!it.skipReason&&!S.importedVSCode[it.hash]).map(it=>it.id));
+  renderVSCodeDialog(customPath||"");
+}
+function renderVSCodeDialog(customPath){
+  const roots=vscScan.roots||[],items=vscScan.items||[];
+  const found=roots.filter(r=>r.exists);
+  let h="<h2>匯入 VSCode 未存檔分頁</h2>";
+  h+='<p class="small">VSCode 還開著時，備份是定期寫入的——剛打的最後幾秒可能還沒進備份。建議先等幾秒再掃描，而且<b>不要先關掉分頁</b>，匯入確認沒問題後再關。掃描是唯讀的，不會修改或刪除 VSCode 的備份。</p>';
+  if(!found.length){
+    h+="<p><b>找不到 VSCode 的備份資料夾。</b></p>"+
+      '<p class="small">找過的位置：<br>'+roots.map(r=>esc(r.label)+"："+esc(r.path)).join("<br>")+"<br><br>"+
+      "可能原因：這台電腦沒裝 VSCode、VSCode 是 portable 版（備份在程式旁的 data 資料夾），或 VSCode 設定 <span class='kbd'>files.hotExit</span> 被關閉（設成 off 就不會備份未存檔分頁，請改回 onExit）。<br>"+
+      "portable 版請在下面輸入 Backups 資料夾的完整路徑再掃描。</p>";
+  }else if(!items.length){
+    h+="<p><b>找到備份資料夾，但裡面沒有未存檔分頁。</b></p>"+
+      '<p class="small">掃描位置：'+found.map(r=>esc(r.path)).join("；")+"<br>"+
+      "如果 VSCode 裡明明有未存檔分頁，請確認設定 <span class='kbd'>files.hotExit</span> 不是 off，並等幾秒讓 VSCode 寫入備份後重新掃描。</p>";
+  }else{
+    h+='<p class="small">找到 <b>'+items.length+"</b> 個未存檔分頁，來自："+
+      found.map(r=>esc(r.label)+"（"+esc(r.path)+"，"+r.count+" 個）").join("；")+"</p>";
+  }
+  if(vscScan.errors&&vscScan.errors.length)
+    h+='<p class="small">部分檔案讀取失敗：<br>'+vscScan.errors.map(esc).join("<br>")+"</p>";
+  h+='<div class="vscBar"><input type="text" id="vscPath" placeholder="自訂 Backups 路徑（portable 版才需要，留空＝自動掃描）" value="'+esc(customPath)+'">'+
+     '<button id="vscRescan">重新掃描</button></div>';
+  if(items.length){
+    h+='<div class="vscBar"><input type="text" id="vscSearch" placeholder="搜尋標題 / 內容 / workspace">'+
+       '<button id="vscAll">全選</button><button id="vscNone">全不選</button>'+
+       '<label class="row" style="margin:0"><input type="radio" name="vscDest" value="inbox" checked> 放收件匣</label>'+
+       '<label class="row" style="margin:0"><input type="radio" name="vscDest" value="stack"> 推入棧</label></div>';
+    h+='<div id="vscList"></div>';
+  }
+  h+='<div class="ops"><button id="vscCancel">取消</button>'+
+     (items.length?'<button class="primary" id="vscImport">匯入選取的</button>':"")+"</div>";
+  $("vscodeDialog").innerHTML=h;
+  $("vscCancel").onclick=()=>$("vscodeOverlay").classList.remove("show");
+  $("vscRescan").onclick=()=>openVSCodeImport($("vscPath").value.trim());
+  if(!items.length)return;
+  const renderList=()=>{
+    const q=($("vscSearch").value||"").trim().toLowerCase();
+    const list=items.filter(it=>!q||(it.title+" "+it.body+" "+it.workspace+" "+it.originalPath).toLowerCase().includes(q));
+    $("vscList").innerHTML=list.length?list.map(it=>{
+      const imported=!!S.importedVSCode[it.hash];
+      const dis=it.skipReason?"disabled":"";
+      return '<div class="vscItem'+(it.skipReason?" skip":"")+'">'+
+        '<input type="checkbox" data-vsc="'+it.id+'" '+(vscChecked.has(it.id)?"checked":"")+" "+dis+">"+
+        '<div class="body"><div class="t"><span class="dot" style="background:'+projColor(it.workspace)+'"></span>'+esc(it.title)+
+        (imported?'<span class="badge done">已匯入過</span>':"")+
+        (it.skipReason?'<span class="badge skipb">'+esc(it.skipReason)+"</span>":"")+"</div>"+
+        '<div class="meta">'+esc(it.sourceLabel)+"｜"+(it.scheme==="file"?"已存檔但有未存修改":"未命名分頁")+
+        (it.workspace?"｜workspace："+esc(it.workspace):"")+
+        (it.originalPath?"｜"+esc(it.originalPath):"")+
+        "｜"+it.chars+" 字｜修改 "+fmtDT(it.modifiedAt)+"</div>"+
+        (it.preview?"<pre>"+esc(it.preview)+"</pre>":"")+"</div></div>";
+    }).join(""):'<div class="empty">沒有符合搜尋的分頁。</div>';
+    $("vscList").querySelectorAll("[data-vsc]").forEach(n=>n.onchange=()=>{
+      if(n.checked)vscChecked.add(n.dataset.vsc);else vscChecked.delete(n.dataset.vsc);
+      updateImportBtn();
+    });
+    updateImportBtn();
+  };
+  const updateImportBtn=()=>{
+    const b=$("vscImport");if(b)b.textContent="匯入選取的（"+vscChecked.size+"）";
+  };
+  $("vscSearch").addEventListener("input",renderList);
+  $("vscAll").onclick=()=>{items.forEach(it=>{if(!it.skipReason)vscChecked.add(it.id);});renderList();};
+  $("vscNone").onclick=()=>{vscChecked.clear();renderList();};
+  $("vscImport").onclick=doVSCodeImport;
+  renderList();
+}
+function doVSCodeImport(){
+  const dest=(document.querySelector('input[name="vscDest"]:checked')||{}).value||"inbox";
+  const picked=(vscScan.items||[]).filter(it=>vscChecked.has(it.id)&&!it.skipReason);
+  if(!picked.length){flashBanner("沒有選取任何分頁。");return;}
+  captureEditorState();
+  snapshotUndo("已匯入 "+picked.length+" 個 VSCode 分頁");
+  if(!S.importedVSCode)S.importedVSCode={};
+  const newIds=[];
+  for(const it of picked){
+    const c=blankCtx(inferType(it.body));
+    c.title=it.title;c.body=it.body;c.project=it.workspace||"";
+    c.status=dest==="stack"?"active":"inbox";
+    c.leftAt=now();
+    c.source={kind:"vscode",scheme:it.scheme,originalPath:it.originalPath,workspace:it.workspace,
+      workspacePath:it.workspacePath,backupPath:it.backupPath,hash:it.hash,importedAt:now()};
+    S.contexts.push(c);newIds.push(c.id);
+    S.importedVSCode[it.hash]=now();
+  }
+  if(dest==="stack")S.stack=[...newIds,...S.stack.filter(id=>!newIds.includes(id))];
+  $("vscodeOverlay").classList.remove("show");
+  renderAll();scheduleSave();
+  flashBanner("匯入完成："+picked.length+" 個分頁已放進"+(dest==="stack"?"棧":"收件匣")+"。確認內容沒問題後，VSCode 的分頁就可以關了。");
+  maybeDeepStackHint();
+}
+
 /* ---------- 對話框：引導 / 設定 / 擱著 ---------- */
 function openGuide(){
   $("guideDialog").innerHTML=
@@ -727,7 +856,7 @@ function openSettings(){
     "<hr class='sep'><p><b>匯出 / 匯入</b></p>"+
     '<div class="ops" style="justify-content:flex-start">'+
     '<button id="expJson">匯出完整 JSON</button><button id="expMd">匯出全部 Markdown</button>'+
-    '<button id="impJson">匯入 JSON 還原</button></div>'+
+    '<button id="impJson">匯入 JSON 還原</button><button id="impVSCode">匯入 VSCode 未存檔分頁</button></div>'+
     '<p class="small">匯出檔會寫到資料夾的 exports 子資料夾，並顯示完整路徑。</p>'+
     "<hr class='sep'>"+
     '<div class="ops"><button id="setClose" class="primary">關閉</button></div>';
@@ -741,6 +870,7 @@ function openSettings(){
   $("expJson").onclick=()=>doExport("json");
   $("expMd").onclick=()=>doExport("md");
   $("impJson").onclick=()=>$("importFile").click();
+  $("impVSCode").onclick=()=>{$("settingsOverlay").classList.remove("show");openVSCodeImport();};
   $("setClose").onclick=()=>$("settingsOverlay").classList.remove("show");
 }
 function openParkDialog(){
@@ -779,6 +909,7 @@ function bindEvents(){
   $("btnBranch").onclick=branch;
   $("btnReturn").onclick=returnTop;
   $("btnSettings").onclick=openSettings;
+  $("btnVSCode").onclick=()=>openVSCodeImport("");
   $("capture").addEventListener("keydown",e=>{
     if(e.key==="Enter"){e.preventDefault();capture(e.shiftKey);}
   });
@@ -814,7 +945,7 @@ function bindEvents(){
         if(!data.contexts||!Array.isArray(data.contexts))throw new Error("格式不對");
         snapshotUndo("已匯入備份");
         S=data;if(!S.settings)S.settings={theme:"dark",autostart:true,guideSeen:true};
-        if(!S.notified)S.notified={};if(!S.stack)S.stack=[];
+        if(!S.notified)S.notified={};if(!S.stack)S.stack=[];if(!S.importedVSCode)S.importedVSCode={};
         if(!cur())S.currentId=S.contexts[0]&&S.contexts[0].id;
         $("settingsOverlay").classList.remove("show");
         renderAll();saveNow();flashBanner("匯入完成，棧與待辦都回來了。");
@@ -823,7 +954,7 @@ function bindEvents(){
     reader.readAsText(f);
     e.target.value="";
   });
-  for(const id of["guideOverlay","settingsOverlay","parkOverlay"]){
+  for(const id of["guideOverlay","settingsOverlay","parkOverlay","vscodeOverlay"]){
     $(id).addEventListener("click",e=>{if(e.target===$(id))$(id).classList.remove("show");});
   }
 }
@@ -838,6 +969,7 @@ async function init(){
   if(!S||!Array.isArray(S.contexts))S=seedState();
   if(!S.settings)S.settings={theme:"dark",autostart:true,guideSeen:false};
   if(!S.notified)S.notified={};
+  if(!S.importedVSCode)S.importedVSCode={};
   if(!S.stack)S.stack=[];
   if(!cur()){const n=blankCtx();S.contexts.push(n);S.currentId=n.id;}
   try{INFO=JSON.parse(await window.rsInfo());}catch(e){}
