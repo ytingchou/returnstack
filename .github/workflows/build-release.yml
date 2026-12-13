@@ -1,18 +1,21 @@
 name: Build ReturnStack release
 
-# 手動執行：Actions -> Build ReturnStack release -> Run workflow，輸入版本號。
-# 會在 Windows 上編譯單一 exe，並建立一個 orphan tag，tag 內只有
-# ReturnStack.exe、README.md、SHA256SUMS.txt，公司 sync 該 tag 即可取得。
+# 發版方式二選一：
+# 1) Actions -> Run workflow，輸入版本號。
+# 2) 修改 .github/release-version 內容為版本號並 push 到 main，自動發版
+#    （供助理透過 GitHub 連接器觸發，不需手動 Run）。
+# 會在 Windows 上測試並編譯單一 exe，建立 orphan tag，tag 內只有
+# ReturnStack.exe、README.md、SHA256SUMS.txt，公司 sync 該 tag 即可。
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release tag (e.g. v0.1.0)"
+        description: "Release tag (e.g. v0.3.0)"
         required: true
-        default: "v0.1.0"
+        default: "v0.3.0"
   push:
     branches: [main]
-    paths: [".github/workflows/build-release.yml"]
+    paths: [".github/release-version"]
 
 permissions:
   contents: write
@@ -27,7 +30,17 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Build ReturnStack.exe
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            echo "version=${{ inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=$(tr -d '[:space:]' < .github/release-version)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Test and build ReturnStack.exe
         shell: bash
         env:
           GOOS: windows
@@ -35,6 +48,7 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           go vet ./...
+          go test ./...
           mkdir -p dist
           go build -trimpath -ldflags="-H windowsgui -s -w" -o dist/ReturnStack.exe .
           ls -l dist/ReturnStack.exe
@@ -42,7 +56,7 @@ jobs:
       - name: Create orphan release tag
         shell: bash
         env:
-          VERSION: ${{ inputs.version || 'v0.1.0' }}
+          VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/release
